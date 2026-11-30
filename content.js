@@ -1914,17 +1914,32 @@ window.addEventListener('snowwe:request', e => {
       // 失敗の記録にも何も残らなかった（10/31 たいち 14:24:38→14:24:47 など）。
       // 送信の通信は1通につき1回なので、画面が次の候補者に変わるのを少し待って読み直し、
       // 変わらなくても送信としては必ず記録する
+      //
+      // 5分より前に記録した候補者（今日の別の送信）に見えた場合も同じに扱う。以前はここを通らず、
+      // recordScoutSent の「同じ候補者を同じ日にもう一度記録しない」で黙って捨てていた。
+      // 実データで、そう見えた送信はすべて別の人への送信だった（ゆうき doda X 11/7・11/20・11/21。
+      // 日別シートでは会社もポジションも違う）。11/21 にその確認を入れてから、ゆうきさんの doda X で
+      // 記録の合間に1件ずつ抜け、失敗の記録にも何も残らなくなった（11/24 17:54、11/29 20:17・20:18）
       let forceNew = false;
-      if (verdict === 'repeat') {
+      let prevRecordedAt = _recentlyRecorded.get(candidateId) || 0;
+      try {
+        const prev = (await getScoutHistory())[candidateId];
+        prevRecordedAt = Math.max(prevRecordedAt, Number(prev && prev.date) || 0);
+      } catch (_) {}
+      const recheck = needsCandidateRecheck(verdict, prevRecordedAt, sendAt);
+      if (recheck) {
         const fresh = await readChangedCandidate(platform, candidateId);
         if (fresh) {
-          console.log('[Snow-we] 続けての送信: 画面を読み直して次の候補者を特定しました:', fresh.id);
+          console.log('[Snow-we] 前に記録した候補者に見えたため、画面を読み直して候補者を特定しました:', fresh.id);
           candidateId = fresh.id;
           info = fresh.info || {};
           _lastSendRequest = { id: candidateId, at: sendAt };
         } else {
+          // 送信の通信は1通につき1回なので、捨てずに記録する（備考を付けて、集計の側で1件にまとめさせない）
           forceNew = true;
-          reportRecordFailure('続けての送信で前と同じ候補者に見えた（記録はした）', { buttonText: _lastButtonText });
+          reportRecordFailure(recheck === 'repeat'
+            ? '続けての送信で前と同じ候補者に見えた（記録はした）'
+            : '今日すでに記録した候補者に見えた（記録はした）', { buttonText: _lastButtonText });
         }
       }
       if (!templateName && templateRaw) templateName = await resolveTemplateName(templateRaw);
@@ -1954,6 +1969,20 @@ function judgeRepeatedSendRequest(candidateId, last, now) {
   const gap = now - (last.at || 0);
   if (gap < 0 || gap >= RECORD_DEDUPE_MS) return 'new';
   return gap < SAME_SEND_EVENT_MS ? 'same-event' : 'repeat';
+}
+
+/**
+ * 送信の通信で確かめた1通の送信について、候補者を読み直すべきかを返す。
+ *   'repeat'         … 直前の送信（5分以内）と同じ候補者に見えた
+ *   'recorded-today' … 今日すでに記録した候補者に見えた（5分より前）
+ *   ''               … 読み直さなくてよい
+ * どちらの場合も、画面の読み遅れで前の候補者の番号が付いた可能性が高い。
+ * 送信の通信は1通につき1回なので、この送信を「二重の記録」として捨ててはいけない
+ */
+function needsCandidateRecheck(verdict, prevRecordedAt, now) {
+  if (verdict === 'repeat') return 'repeat';
+  if (verdict === 'new' && isSameLocalDay(prevRecordedAt, now)) return 'recorded-today';
+  return '';
 }
 
 /**
@@ -2019,7 +2048,10 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
   // 同じ候補者を同じ日にもう一度記録しない（ページを開き直した・別のタブで送った等で、上の5分の確認をすり抜けたもの）。
   // 実データで、doda X の同じ候補者が5〜12分おきに2回記録されていた（10/1〜11/20 で10件）。
   // 12/1 からは日別シートを数えず、この記録だけで送信数を数えるので、二重の記録はそのまま数の間違いになる。
-  // 同じ日に同じ人へ2通送ることは無い。送信の通信で確かめた別の送信（opts.forceNew）は捨てない
+  // 同じ日に同じ人へ2通送ることは無い。送信の通信で確かめた別の送信（opts.forceNew）は捨てない。
+  // ただし上の10件は、日別シートと突き合わせると実は別の人への送信だった（画面の読み遅れで前の
+  // 候補者の番号が付いていた）。送信の通信で検知した送信は、ここに来る前に読み直し、それでも同じなら
+  // forceNew にしてある（needsCandidateRecheck）。ここで捨てるのは、ボタン経路などの残りだけ
   if (!(opts && opts.forceNew)) {
     try {
       const prev = (await getScoutHistory())[candidateId];
