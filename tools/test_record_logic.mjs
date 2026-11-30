@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -83,6 +83,23 @@ t('続けての送信の判定（3秒未満は同じ送信、5分までは続け
   assert.equal(api.judgeRepeatedSendRequest('rds_mid_A', last, 1_000_000 + 1500), 'same-event');
   assert.equal(api.judgeRepeatedSendRequest('rds_mid_A', last, 1_000_000 + 9_000), 'repeat');
   assert.equal(api.judgeRepeatedSendRequest('rds_mid_B', last, 1_000_000 + 9_000), 'new');
+});
+
+t('送信の通信で確かめた送信は、前に記録した候補者に見えても捨てずに読み直す（ゆうき doda X 11/24・11/29 の取りこぼし）', () => {
+  const at = (h, m, day = 29) => new Date(2026, 10, day, h, m).getTime();
+  // 直前（5分以内）と同じ候補者
+  assert.equal(api.needsCandidateRecheck('repeat', at(20, 15), at(20, 18)), 'repeat');
+  // 今日の別の送信（5分より前）と同じ候補者。以前はここで黙って捨てていた
+  assert.equal(api.needsCandidateRecheck('new', at(20, 10), at(20, 18)), 'recorded-today');
+  // 前の日に記録した人・初めての人は読み直さない
+  assert.equal(api.needsCandidateRecheck('new', at(20, 10, 28), at(20, 18)), '');
+  assert.equal(api.needsCandidateRecheck('new', 0, at(20, 18)), '');
+  // 同じ送信の通信が二重に届いたもの（3秒未満）は、もともと記録しない
+  assert.equal(api.needsCandidateRecheck('same-event', at(20, 18), at(20, 18)), '');
+  // 読み直しても同じなら、備考付きで記録する（forceNew で「同じ日」の確認を通らない）
+  assert.ok(src.includes('const recheck = needsCandidateRecheck(verdict, prevRecordedAt, sendAt);'));
+  assert.ok(/if \(recheck\) \{[\s\S]{0,600}forceNew = true;/.test(src));
+  assert.ok(src.includes('recordScoutSent(candidateId, info, templateName, bodyText, fallbackPosition, { forceNew });'));
 });
 
 console.log(`\n${n} 件 OK`);
