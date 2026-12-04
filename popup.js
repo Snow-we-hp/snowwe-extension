@@ -167,7 +167,8 @@ async function saveFeedback(profileSummary, aiVerdict, correction, platform) {
     const { gasSettings } = await chrome.storage.local.get(['gasSettings']);
     const gasUrl = gasSettings?.url || gasSettings?.dbUrl;
     const secret = gasSettings?.secret || 'snowwe2024';
-    if (gasUrl && gasSettings?.feedbackEnabled !== false) {
+    // 以前はここに ON/OFF の切り替えがあったが、使われていなかったので外した（常に保存する）
+    if (gasUrl) {
       await chrome.runtime.sendMessage({
         type: 'gasPost',
         url: gasUrl,
@@ -265,10 +266,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
       btn.classList.add('active');
       $(`tab-${btn.dataset.tab}`).classList.add('active');
-      if (btn.dataset.tab === 'history') renderHistory();
-      if (btn.dataset.tab === 'approval') renderApprovalQueue();
     });
   });
+
+  // 承認待ちは「選定」タブの中に折りたたんで置いている。開いたときに読み込む
+  const approvalSection = $('approval-section');
+  if (approvalSection) {
+    approvalSection.addEventListener('toggle', () => {
+      if (approvalSection.open) renderApprovalQueue();
+    });
+  }
+
+  // 担当者名の選択肢は、アカウントから名前を決める一覧（staff-from-account.js）から作る。
+  // 新しいメンバーを足すときに、直す場所を1か所にするため
+  fillRecruiterOptions();
 
   // 社格チェックボックス
   document.querySelectorAll('#company-tier-group .checkbox-item').forEach(label => {
@@ -374,7 +385,6 @@ async function loadSettings() {
   if (gas.dbUrl) $('gas-db-url').value = gas.dbUrl;
   if (gas.secret) $('gas-secret').value = gas.secret;
   if (gas.positionUrl) $('position-gas-url').value = gas.positionUrl;
-  $('toggle-feedback').checked = gas.feedbackEnabled !== false;
 
   const arc = r.autoRunConfig || {};
   $('auto-run-enabled').checked = arc.enabled || false;
@@ -428,7 +438,6 @@ $('settings-save-btn').addEventListener('click', async () => {
     dbUrl: $('gas-db-url').value.trim(),
     secret: $('gas-secret').value.trim(),
     positionUrl: $('position-gas-url').value.trim(),
-    feedbackEnabled: $('toggle-feedback').checked,
   };
   // recruiterNameを単独でも保存（content scriptからの読み込みを安定化）
   chrome.storage.local.set({ recruiterName: gasSettings.recruiter });
@@ -704,7 +713,7 @@ function isLikelyProfileText(text) {
 async function runGenerate() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('generate', 'error', 'APIキーを入力して保存してください');
+    setStatus('generate', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
 
@@ -849,7 +858,7 @@ $('suggest-btn').addEventListener('click', () => runSuggestPosition());
 async function runSuggestPosition() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('suggest', 'error', 'APIキーを入力して保存してください');
+    setStatus('suggest', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
 
@@ -1337,7 +1346,7 @@ $('screening-btn').addEventListener('click', () => runScreening());
 async function runBatchScreening() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('screening', 'error', 'APIキーを入力して保存してください');
+    setStatus('screening', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
 
@@ -1544,7 +1553,7 @@ function buildCriteriaLines(criteria) {
 async function runAutoAdd() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('screening', 'error', 'APIキーを入力して保存してください');
+    setStatus('screening', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -1564,7 +1573,7 @@ async function runAutoAdd() {
 async function runScreening() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('screening', 'error', 'APIキーを入力して保存してください');
+    setStatus('screening', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
 
@@ -1984,107 +1993,6 @@ $('debug-btn').addEventListener('click', async () => {
 });
 
 // ============================================================
-// タブ4: 履歴
-// ============================================================
-const SCOUT_KEY = 'scoutHistory';
-
-async function loadHistory() {
-  const r = await chrome.storage.local.get([SCOUT_KEY]);
-  return r[SCOUT_KEY] || {};
-}
-
-async function saveHistory(history) {
-  await chrome.storage.local.set({ [SCOUT_KEY]: history });
-}
-
-async function renderHistory() {
-  const history = await loadHistory();
-  const entries = Object.entries(history);
-  const now = Date.now();
-  const day = 1000 * 60 * 60 * 24;
-
-  const recentCount = entries.filter(([, v]) => (now - (v.date || 0)) < 30 * day).length;
-  const rescoutableCount = entries.filter(([, v]) => (now - (v.date || 0)) >= 90 * day).length;
-
-  $('history-total').textContent = entries.length;
-  $('history-recent').textContent = recentCount;
-  $('history-rescoutable').textContent = rescoutableCount;
-  $('history-count-label').textContent = `${entries.length}件のスカウト記録`;
-
-  const list = $('history-list');
-  if (entries.length === 0) {
-    list.innerHTML = '<div style="padding:20px; text-align:center; color:#aaa; font-size:12px;">スカウト履歴なし</div>';
-    return;
-  }
-
-  // Sort by date descending
-  entries.sort((a, b) => (b[1].date || 0) - (a[1].date || 0));
-
-  list.innerHTML = entries.slice(0, 200).map(([id, v]) => {
-    const daysAgo = Math.floor((now - (v.date || 0)) / day);
-    const rescoutable = daysAgo >= 90;
-    const dateStr = v.date ? new Date(v.date).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric', year: '2-digit' }) : '不明';
-    const company = v.company || id.split('/').pop() || '不明';
-    const platform = v.platform || 'unknown';
-    const platformLabel = { bizreach: 'BR', rds: 'RDS', dodax: 'DX', ambi: 'AMBI', green: 'Green', mynavi: 'MY' }[platform] || platform;
-    const ageStr = v.age ? ` · ${v.age}` : '';
-    const univStr = v.univ ? ` · ${v.univ}` : '';
-    const recruiterStr = v.recruiter ? ` · ${v.recruiter}` : '';
-    const unsentBadge = v.gasSent === false ? `<span style="font-size:9px; padding:1px 5px; border-radius:8px; background:#FEF3C7; color:#D97706; margin-left:4px; flex-shrink:0;">未送信</span>` : '';
-    const posStr = v.position ? `<div class="history-item-pos">${escapeHtml(v.position)}</div>` : '';
-    const replyHtml = v.replied
-      ? `<span class="reply-tag">💬 返信あり</span>`
-      : `<button class="reply-btn" data-id="${escapeHtml(id)}">返信あり</button>`;
-
-    return `<div class="history-item">
-      <span class="history-item-platform">${platformLabel}</span>
-      <div class="history-item-body">
-        <div class="history-item-company" style="display:flex; align-items:center;">${escapeHtml(company)}${unsentBadge}</div>
-        ${posStr}
-        <div class="history-item-meta">${dateStr}${ageStr}${univStr}${recruiterStr}</div>
-      </div>
-      ${replyHtml}
-      <span class="history-item-days ${rescoutable ? 'rescoutable' : 'recent'}">${daysAgo}日前${rescoutable ? ' ↩' : ''}</span>
-    </div>`;
-  }).join('');
-
-  // 返信ありボタンのイベント
-  list.querySelectorAll('.reply-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.id;
-      const h = await loadHistory();
-      if (!h[id]) return;
-      h[id].replied = true;
-      h[id].repliedDate = Date.now();
-      await saveHistory(h);
-
-      // GASにも送信（設定済みの場合）
-      try {
-        const r = await chrome.storage.local.get(['gasSettings', 'screeningCriteria']);
-        const gas = r.gasSettings || {};
-        const replyGasUrl = gas.url || gas.dbUrl;
-        if (replyGasUrl) {
-          await fetch(replyGasUrl, {
-            method: 'POST',
-            body: JSON.stringify({
-              secret: gas.secret || 'snowwe2024',
-              action: 'recordReply',
-              recruiter: gas.recruiter || '',
-              company: h[id].company || '',
-              platform: h[id].platform || '',
-              sentDate: h[id].date || 0,
-              repliedDate: h[id].repliedDate,
-            }),
-          });
-        }
-      } catch (_) {}
-
-      await renderHistory();
-    });
-  });
-}
-
-// ============================================================
 // 会社の Google アカウントでのログイン（処理は background.js）
 // ============================================================
 async function refreshLoginBar() {
@@ -2103,6 +2011,16 @@ async function refreshLoginBar() {
   }
   lockRecruiterToAccount(st);
   lockUntilLogin(st);
+}
+
+// 担当者名の選択肢を STAFF_BY_ACCOUNT_NAME（staff-from-account.js）の名前から作る。
+// 同じ名前が別のローマ字で何度も出てくる（yuki / yuuki）ので、重複は1つにする
+function fillRecruiterOptions() {
+  const select = $('gas-recruiter');
+  if (!select || typeof STAFF_BY_ACCOUNT_NAME === 'undefined') return;
+  const names = [...new Set(Object.values(STAFF_BY_ACCOUNT_NAME))];
+  const have = new Set([...select.options].map(o => o.value));
+  names.forEach(n => { if (!have.has(n)) select.appendChild(new Option(n, n)); });
 }
 
 // ログインしていないあいだは、ログインの欄以外を隠す（ログインを必須にする）
@@ -2236,7 +2154,7 @@ let _approvalPositions = [];
 async function renderApprovalQueue() {
   const listEl = $('approval-list');
   const countEl = $('approval-count-label');
-  listEl.innerHTML = '<div style="padding:20px; text-align:center; color:#aaa; font-size:12px;">読み込み中...</div>';
+  listEl.innerHTML = '<div class="empty">読み込み中...</div>';
 
   let rows, positions;
   try {
@@ -2245,7 +2163,7 @@ async function renderApprovalQueue() {
       chrome.runtime.sendMessage({ type: 'getPositionList' }).then(r => r?.positions || []).catch(() => []),
     ]);
   } catch (e) {
-    listEl.innerHTML = `<div style="padding:20px; text-align:center; color:#A32D2D; font-size:12px;">読み込み失敗: ${escapeHtml(e.message || '')}</div>`;
+    listEl.innerHTML = `<div class="empty" style="color:var(--ng);">読み込み失敗: ${escapeHtml(e.message || '')}</div>`;
     countEl.textContent = '';
     return;
   }
@@ -2282,7 +2200,7 @@ function renderApprovalCardsFromCache() {
 
   countEl.textContent = approvalCountText();
   if (rows.length === 0) {
-    listEl.innerHTML = '<div style="padding:20px; text-align:center; color:#aaa; font-size:12px;">承認待ちの候補者はいません</div>';
+    listEl.innerHTML = '<div class="empty">承認待ちの候補者はいません</div>';
     return;
   }
 
@@ -2393,299 +2311,6 @@ function approvalCountText() {
 $('approval-refresh-btn').addEventListener('click', renderApprovalQueue);
 $('approval-recruiter-filter').addEventListener('change', renderApprovalCardsFromCache);
 
-// CSVエクスポート
-$('history-export-btn').addEventListener('click', async () => {
-  const history = await loadHistory();
-  const entries = Object.entries(history);
-  if (entries.length === 0) {
-    showHistoryMsg('履歴がありません', '#888');
-    return;
-  }
-
-  entries.sort((a, b) => (b[1].date || 0) - (a[1].date || 0));
-
-  const headers = ['送信日時', '会社名', '年齢', '大学', 'ポジション名', '業界', '媒体', '返信', '候補者ID'];
-  const rows = entries.map(([id, v]) => {
-    const dateStr = v.date ? new Date(v.date).toLocaleString('ja-JP') : '';
-    return [dateStr, v.company || '', v.age || '', v.univ || '', v.position || '', v.industry || '', v.platform || '', v.replied ? '返信あり' : '', id]
-      .map(c => `"${String(c).replace(/"/g, '""')}"`).join(',');
-  });
-
-  const csv = '﻿' + [headers.join(','), ...rows].join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `scout_history_${new Date().toISOString().slice(0,10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-  showHistoryMsg(`${entries.length}件をエクスポートしました`, '#085041');
-});
-
-// CSVインポートボタン
-$('history-import-btn').addEventListener('click', () => {
-  $('history-import-hint').style.display = 'block';
-  $('history-import-file').click();
-});
-
-$('history-import-file').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const text = await file.text();
-  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
-  if (lines.length === 0) { showHistoryMsg('CSVが空です', '#b91c1c'); return; }
-
-  // Detect header row (contains any Japanese header keyword)
-  const headerKeywords = ['送信日時', '会社名', '年齢', '媒体', 'date', 'company', 'platform'];
-  let startLine = 0;
-  if (headerKeywords.some(k => lines[0].toLowerCase().includes(k.toLowerCase()))) startLine = 1;
-
-  const history = await loadHistory();
-  let imported = 0;
-  let skipped = 0;
-
-  for (let i = startLine; i < lines.length; i++) {
-    const cols = parseCSVLine(lines[i]);
-    if (cols.length < 2) { skipped++; continue; }
-
-    // Support two formats:
-    // Format A (extension new): 送信日時, 会社名, 年齢, 大学, ポジション名, 業界, 媒体, 返信, 候補者ID
-    // Format B (extension old): 送信日時, 会社名, 年齢, 媒体, 候補者ID
-    // Format C (Excel export):  送信日時, 会社名, 年齢, 媒体, ポジション名, 業界
-    const dateRaw = cols[0] || '';
-    const company = cols[1] || '';
-    const age = cols[2] || '';
-    // detect new format by checking if col[3] looks like a university/blank (not a platform name)
-    const platformKeywords = ['bizreach', 'br', 'rds', 'dodax', 'doda', 'ambi', 'green', 'mynavi', 'my', 'bireach'];
-    const col3 = (cols[3] || '').toLowerCase();
-    const isNewFormat = cols.length >= 7 && !platformKeywords.includes(col3);
-    let univ = '', position = '', industry = '', platform = '', candidateIdCol = '', replied = false;
-    if (isNewFormat) {
-      univ = cols[3] || '';
-      position = cols[4] || '';
-      industry = cols[5] || '';
-      platform = cols[6] || '';
-      replied = (cols[7] || '') === '返信あり';
-      candidateIdCol = cols[8] || '';
-    } else {
-      platform = cols[3] || '';
-      candidateIdCol = cols[4] || '';
-      position = cols[5] || '';
-      industry = cols[6] || '';
-    }
-
-    const dateVal = parseJapaneseDate(dateRaw);
-
-    let candidateId;
-    if (candidateIdCol.startsWith('http') || candidateIdCol.includes('/') || candidateIdCol.startsWith('import_') || candidateIdCol.startsWith('manual_')) {
-      candidateId = candidateIdCol.replace(/[?#].*$/, '');
-    } else {
-      const dateKey = dateVal ? new Date(dateVal).toISOString().slice(0, 10) : 'unknown';
-      candidateId = `import_${dateKey}_${company.replace(/\s/g, '_')}`;
-    }
-
-    if (history[candidateId]) { skipped++; continue; }
-
-    history[candidateId] = {
-      date: dateVal || Date.now(),
-      company,
-      age,
-      univ,
-      position,
-      industry,
-      platform: normalizePlatform(platform),
-      name: '',
-      ...(replied ? { replied: true } : {}),
-    };
-    imported++;
-  }
-
-  await saveHistory(history);
-  await renderHistory();
-  showHistoryMsg(`${imported}件をインポート（${skipped}件スキップ）`, imported > 0 ? '#085041' : '#888');
-  e.target.value = '';
-});
-
-function parseCSVLine(line) {
-  const result = [];
-  let cur = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
-      else inQuotes = !inQuotes;
-    } else if (ch === ',' && !inQuotes) {
-      result.push(cur.trim()); cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  result.push(cur.trim());
-  return result;
-}
-
-function parseJapaneseDate(s) {
-  if (!s) return null;
-  // Try ISO format first
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return d.getTime();
-  // Japanese format: 2024/5/1, 2024年5月1日
-  const m = s.match(/(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})/);
-  if (m) return new Date(parseInt(m[1]), parseInt(m[2]) - 1, parseInt(m[3])).getTime();
-  return null;
-}
-
-function normalizePlatform(s) {
-  const map = {
-    'ビズリーチ': 'bizreach', 'bizreach': 'bizreach', 'br': 'bizreach',
-    'リクナビ': 'rds', 'rds': 'rds', 'hrtech': 'rds',
-    'doda': 'dodax', 'dodax': 'dodax', 'doda-x': 'dodax', 'doda x': 'dodax', 'x.doda': 'dodax',
-    'ambi': 'ambi',
-    'green': 'green', 'グリーン': 'green',
-    'マイナビ': 'mynavi', 'mynavi': 'mynavi',
-  };
-  return map[(s || '').toLowerCase()] || s || 'unknown';
-}
-
-// 手動追加
-$('history-manual-btn').addEventListener('click', () => {
-  const form = $('history-manual-form');
-  form.style.display = form.style.display === 'none' ? 'block' : 'none';
-  if (form.style.display === 'block') {
-    const today = new Date().toISOString().slice(0, 10);
-    $('manual-date').value = today;
-    $('manual-company').focus();
-  }
-});
-$('manual-cancel-btn').addEventListener('click', () => {
-  $('history-manual-form').style.display = 'none';
-});
-$('manual-save-btn').addEventListener('click', async () => {
-  const company = $('manual-company').value.trim();
-  if (!company) { showHistoryMsg('会社名は必須です', '#b91c1c'); return; }
-  const age = $('manual-age').value.trim();
-  const univ = $('manual-univ').value.trim();
-  const position = $('manual-position').value.trim();
-  const platform = $('manual-platform').value;
-  const dateVal = $('manual-date').value ? new Date($('manual-date').value).getTime() : Date.now();
-  const dateKey = new Date(dateVal).toISOString().slice(0, 10);
-  const candidateId = `manual_${dateKey}_${company.replace(/\s/g, '_')}_${Date.now() % 10000}`;
-  const history = await loadHistory();
-  history[candidateId] = { date: dateVal, platform, name: '', company, age, univ, position, industry: '' };
-  await saveHistory(history);
-  $('history-manual-form').style.display = 'none';
-  $('manual-company').value = '';
-  $('manual-age').value = '';
-  $('manual-univ').value = '';
-  $('manual-position').value = '';
-  await renderHistory();
-  showHistoryMsg('手動追加しました', '#085041');
-});
-
-// 未送信をGASに再送
-$('history-resend-btn').addEventListener('click', async () => {
-  const r = await chrome.storage.local.get(['gasSettings', 'screeningCriteria']);
-  const gas = r.gasSettings || {};
-  const gasUrl = gas.url || gas.dbUrl;
-  if (!gasUrl || !gas.recruiter) {
-    showHistoryMsg('GAS URLまたは担当者名が未設定です（設定タブを確認）', '#b91c1c'); return;
-  }
-  const history = await loadHistory();
-  // gasSent === false のもののみ（undefined/true は送信済みとみなす）
-  const unsent = Object.entries(history).filter(([, v]) => v.gasSent === false && v.company && v.date);
-  if (unsent.length === 0) {
-    showHistoryMsg('未送信の記録はありません', '#888'); return;
-  }
-  showHistoryMsg(`${unsent.length}件を再送中...`, '#D97706');
-  let success = 0;
-  for (const [id, v] of unsent) {
-    const payload = {
-      secret: gas.secret || 'snowwe2024',
-      recruiter: gas.recruiter,
-      company: v.company || '',
-      age: (v.age || '').replace(/[歳才]/, ''),
-      univ: v.univ || '',
-      media: v.platform || '',
-      position: v.position || '',
-      industry: v.industry || '',
-      ts: v.date,
-    };
-    try {
-      const res = await fetch(gasUrl, { method: 'POST', body: JSON.stringify(payload) });
-      const json = await res.json();
-      if (json.ok) { history[id].gasSent = true; success++; }
-    } catch (_) {}
-    if (gas.dbUrl && gas.dbUrl !== gasUrl) {
-      try { await fetch(gas.dbUrl, { method: 'POST', body: JSON.stringify(payload) }); } catch (_) {}
-    }
-  }
-  await saveHistory(history);
-  await renderHistory();
-  showHistoryMsg(`${success}/${unsent.length}件をGASに送信しました`, success > 0 ? '#085041' : '#b91c1c');
-});
-
-// チーム履歴同期
-$('history-sync-btn').addEventListener('click', async () => {
-  showHistoryMsg('GASから同期中...', '#4338CA');
-  let r2 = {};
-  try { r2 = await chrome.storage.local.get(['gasSettings']); } catch (_) {}
-  const gas = r2.gasSettings || {};
-  if (!gas.url && !gas.dbUrl) {
-    showHistoryMsg('GAS URLが設定されていません（設定タブを確認）', '#b91c1c'); return;
-  }
-  try {
-    const res = await fetch(gas.url || gas.dbUrl, {
-      method: 'POST',
-      body: JSON.stringify({ secret: gas.secret || 'snowwe2024', action: 'getTeamHistory', days: 180 }),
-    });
-    const json = await res.json();
-    if (!json.ok) throw new Error('GAS error');
-    const records = json.records || [];
-    const history = await loadHistory();
-    let added = 0;
-    const mediaNorm = { 'ビズリーチ': 'bizreach', 'RDS': 'rds', 'doda X': 'dodax', 'AMBI': 'ambi', 'Green': 'green', 'マイナビ': 'mynavi' };
-    for (const rec of records) {
-      const dateKey = rec.date ? new Date(rec.date).toISOString().slice(0, 10) : 'unknown';
-      const candidateId = `team_${dateKey}_${(rec.company || '').replace(/\s/g, '_')}_${rec.recruiter || ''}`;
-      if (history[candidateId]) continue;
-      history[candidateId] = {
-        date: rec.date || Date.now(),
-        platform: mediaNorm[rec.platform] || rec.platform || 'unknown',
-        name: '',
-        company: rec.company || '',
-        age: rec.age || '',
-        univ: rec.univ || '',
-        position: rec.position || '',
-        industry: '',
-        recruiter: rec.recruiter || '',
-      };
-      added++;
-    }
-    await saveHistory(history);
-    await renderHistory();
-    showHistoryMsg(`同期完了：${added}件追加（計${records.length}件取得）`, '#085041');
-  } catch (e) {
-    showHistoryMsg('同期失敗: ' + e.message, '#b91c1c');
-  }
-});
-
-// 履歴クリア
-$('history-clear-btn').addEventListener('click', async () => {
-  if (!confirm('スカウト履歴をすべて削除しますか？この操作は取り消せません。')) return;
-  await chrome.storage.local.remove([SCOUT_KEY]);
-  await renderHistory();
-  showHistoryMsg('履歴をクリアしました', '#888');
-});
-
-function showHistoryMsg(msg, color) {
-  const el = $('history-msg');
-  el.textContent = msg;
-  el.style.color = color || '#2c2c2a';
-  el.style.display = 'block';
-  setTimeout(() => { el.style.display = 'none'; }, 3000);
-}
-
 // ============================================================
 // ユーティリティ
 // ============================================================
@@ -2793,7 +2418,7 @@ function buildKnowledgeBlock(items, positions) {
 async function runChat() {
   const apiKey = sanitizeApiKey($('api-key').value);
   if (!apiKey) {
-    setStatus('chat', 'error', 'APIキーを入力して保存してください');
+    setStatus('chat', 'error', '設定タブで Claude APIキーを入力して保存してください');
     return;
   }
   const input = $('chat-input');

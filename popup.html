@@ -2,581 +2,521 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>パーソナライズ生成</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snow-we スカウト</title>
   <style>
+    /*
+      デザインの方針（デジタル庁デザインシステム・Apple HIG・Material Design を参考）
+      - 色は「文字・線・面」の無彩色と、操作を示す1色（紫）、状態を示す3色（成功・注意・エラー）だけ
+      - 文字は 11px 未満を使わない。本文と背景のコントラストは 4.5:1 以上
+      - よく使う操作を上に、たまにしか使わない設定は折りたたむ（段階的な開示）
+      - 操作できるものには、キーボード操作でも見えるフォーカス枠を出す
+      - 余白は 4px の倍数でそろえる
+    */
+    :root {
+      --text: #1a1a1c;
+      --text-2: #55555a;      /* 補足文字。白地で 7:1 */
+      --text-3: #75757a;      /* さらに弱い補足。白地で 4.6:1 */
+      --line: #dcdce0;
+      --line-strong: #c4c4ca;
+      --bg: #ffffff;
+      --surface: #f5f5f7;
+      --surface-2: #ececf0;
+      --accent: #4b44a8;      /* 白地で 7.6:1 */
+      --accent-hover: #3a3487;
+      --accent-soft: #eeedfb;
+      --accent-line: #c9c6f0;
+      --ok: #1b6b45;    --ok-bg: #e7f5ee;    --ok-line: #9fd5b9;
+      --warn: #7a4a00;  --warn-bg: #fff4dc;  --warn-line: #f0cc7a;
+      --ng: #b4232a;    --ng-bg: #fdecec;    --ng-line: #f2aaaa;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --focus: 0 0 0 2px #fff, 0 0 0 4px #4b44a8;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      /* サイドパネル化に伴い、固定幅のポップアップ用ボックスではなく、Chromeが
-         割り当てる（ユーザーがドラッグでリサイズ可能な）サイドパネルの実際の幅に
-         追従させる。固定pxのままだと、パネル幅がそれより広い場合に余白が余ったり、
-         狭い場合に横スクロールが発生したりしてしまう */
+      /* サイドパネルの幅（ドラッグで変わる）に追従させる */
       width: 100%;
       min-width: 300px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Yu Gothic', sans-serif;
       font-size: 13px;
-      color: #2c2c2a;
-      background: #fff;
+      line-height: 1.6;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
     }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: none; box-shadow: var(--focus); }
+    [hidden] { display: none !important; }
 
+    /* ── ヘッダー ───────────────────────────── */
     .header {
-      padding: 11px 16px;
-      border-bottom: 0.5px solid #e0ddd6;
       display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px;
     }
     .logo {
-      width: 28px; height: 28px;
-      background: #EEEDFE; border-radius: 7px;
+      width: 28px; height: 28px; flex-shrink: 0;
+      border-radius: 8px; background: var(--accent); color: #fff;
       display: flex; align-items: center; justify-content: center;
-      font-size: 12px; font-weight: 700; color: #3C3489; flex-shrink: 0;
+      font-size: 13px; font-weight: 700; letter-spacing: -.02em;
     }
-    .header-text .title { font-size: 13px; font-weight: 500; }
-    .header-text .sub { font-size: 10px; color: #888780; margin-top: 1px; }
+    .header-text { flex: 1; min-width: 0; }
+    .header-text .title { font-size: 14px; font-weight: 600; line-height: 1.3; }
+    .header-text .sub { font-size: 11px; color: var(--text-3); line-height: 1.3; }
 
-    .api-section { padding: 10px 16px; border-bottom: 0.5px solid #e0ddd6; }
-    .label { font-size: 10px; font-weight: 500; color: #5F5E5A; margin-bottom: 4px; letter-spacing: .03em; }
-    .api-row { display: flex; gap: 6px; }
-    input[type="password"], input[type="text"], input[type="number"] {
-      flex: 1; padding: 7px 10px;
-      border: 0.5px solid #d3d1c7; border-radius: 6px;
-      font-size: 12px; color: #2c2c2a; background: #fff; outline: none;
-      transition: border-color .15s;
+    /* ── ログイン ───────────────────────────── */
+    .login-bar {
+      display: flex; align-items: center; gap: 8px;
+      margin: 0 16px; padding: 8px 10px;
+      background: var(--surface); border-radius: var(--radius);
+      font-size: 12px; color: var(--text-2);
     }
-    input[type="password"]:focus,
-    input[type="text"]:focus,
-    input[type="number"]:focus { border-color: #7F77DD; }
-    .save-btn {
-      padding: 7px 12px;
-      background: #EEEDFE; color: #3C3489;
-      border: 0.5px solid #AFA9EC; border-radius: 6px;
-      font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
-    }
-    .save-btn:hover { background: #CECBF6; }
+    .login-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); flex-shrink: 0; }
+    body:not(.login-required) .login-bar .dot { background: #2e9d63; }
+    #login-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .login-error { margin: 6px 16px 0; font-size: 12px; color: var(--ng); }
 
-    .tabs { display: flex; flex-wrap: wrap; border-bottom: 0.5px solid #e0ddd6; }
+    .login-gate {
+      margin: 12px 16px; padding: 16px;
+      border: 1px solid var(--ng-line); border-radius: var(--radius);
+      background: var(--ng-bg); color: var(--text);
+      font-size: 13px; line-height: 1.7;
+    }
+    .login-gate strong { display: block; font-size: 14px; margin-bottom: 4px; }
+    body.login-required .tabs,
+    body.login-required .tab-content,
+    body.login-required #anomaly-banner { display: none !important; }
+
+    /* ── お知らせ ───────────────────────────── */
+    .notice {
+      margin: 8px 16px 0; padding: 10px 12px;
+      border-radius: var(--radius); font-size: 12px; line-height: 1.6;
+      background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn);
+    }
+    .notice .notice-text { white-space: pre-line; }
+    .notice .btn { margin-top: 8px; }
+
+    /* ── タブ ───────────────────────────────── */
+    .tabs {
+      display: flex; gap: 2px;
+      margin: 12px 16px 0; padding: 3px;
+      background: var(--surface); border-radius: 10px;
+    }
     .tab-btn {
-      flex: 1 1 33.33%; min-width: 0; padding: 8px 4px;
-      background: none; border: none; cursor: pointer;
-      font-size: 11px; font-weight: 500; color: #888780;
-      border-bottom: 2px solid transparent;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      transition: all .15s;
+      flex: 1 1 auto; min-width: 0;
+      padding: 6px 4px; border: none; border-radius: 7px;
+      background: transparent; color: var(--text-2);
+      font-size: 12px; font-weight: 500; white-space: nowrap;
+      transition: background .15s, color .15s;
     }
-    .tab-btn.active { color: #534AB7; border-bottom-color: #534AB7; }
-    .tab-btn:hover:not(.active) { color: #5F5E5A; background: #F8F7F3; }
+    .tab-btn:hover:not(.active) { color: var(--text); background: var(--surface-2); }
+    .tab-btn.active { background: var(--bg); color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 
-    .tab-content { display: none; padding: 12px 16px; }
+    .tab-content { display: none; padding: 16px; }
     .tab-content.active { display: block; }
 
+    /* ── 共通部品 ───────────────────────────── */
+    .lead { font-size: 12px; color: var(--text-2); margin-bottom: 12px; }
+    .label { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+    .hint { font-size: 11px; color: var(--text-3); margin-top: 4px; line-height: 1.5; }
+    .stack > * + * { margin-top: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > .grow { flex: 1; min-width: 0; }
+
+    input[type="password"], input[type="text"], input[type="number"], input[type="date"], select, textarea {
+      width: 100%; min-height: 34px; padding: 6px 10px;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+      background: var(--bg); font-size: 13px; outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     select {
-      width: 100%; padding: 7px 10px;
-      border: 0.5px solid #d3d1c7; border-radius: 6px;
-      font-size: 12px; color: #2c2c2a; background: #fff;
-      outline: none; cursor: pointer;
-      appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888780' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 10px center;
+      appearance: none; padding-right: 28px; cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2355555a' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center;
     }
-    select:focus { border-color: #7F77DD; }
+    select:disabled { background-color: var(--surface); color: var(--text-2); cursor: default; }
+    textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
+    .input-sm { width: 64px !important; min-height: 30px; padding: 4px 6px; font-size: 12px; text-align: right; }
 
-    textarea {
-      width: 100%; padding: 7px 10px;
-      border: 0.5px solid #d3d1c7; border-radius: 6px;
-      font-size: 12px; color: #2c2c2a; background: #fff; outline: none;
-      resize: vertical; min-height: 60px; line-height: 1.5;
-      transition: border-color .15s;
+    /* ボタン：主（塗り）・副（枠）・控えめ（文字だけ） */
+    .btn, .save-btn, .settings-save-btn, .debug-btn, .regen-btn, .copy-btn, .copy-template-btn,
+    .use-position-btn, .scout-template-btn, .approve-btn, .reject-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 32px; padding: 6px 12px;
+      border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+      background: var(--bg); color: var(--text);
+      font-size: 12px; font-weight: 500; white-space: nowrap;
+      transition: background .15s, border-color .15s, color .15s;
     }
-    textarea:focus { border-color: #7F77DD; }
+    .btn:hover, .save-btn:hover, .debug-btn:hover, .regen-btn:hover, .copy-btn:hover, .use-position-btn:hover { background: var(--surface); }
+    .btn:disabled, .save-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-block { width: 100%; }
 
-    .primary-btn {
-      width: 100%; padding: 10px;
-      background: #534AB7; color: #fff;
-      border: none; border-radius: 8px;
-      font-size: 13px; font-weight: 500;
-      cursor: pointer; transition: background .15s;
+    .primary-btn, .settings-save-btn, .copy-template-btn, .scout-template-btn {
+      width: 100%; min-height: 40px; padding: 8px 14px;
+      border: none; border-radius: var(--radius);
+      background: var(--accent); color: #fff;
+      font-size: 13px; font-weight: 600;
+      transition: background .15s;
     }
-    .primary-btn:hover { background: #3C3489; }
-    .primary-btn:disabled { background: #AFA9EC; cursor: not-allowed; }
+    .primary-btn:hover:not(:disabled), .settings-save-btn:hover, .copy-template-btn:hover,
+    .scout-template-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .primary-btn:disabled { background: var(--accent-line); cursor: not-allowed; }
+    .copy-template-btn, .scout-template-btn { min-height: 32px; font-size: 12px; width: auto; }
+    .scout-template-btn { width: 100%; margin-top: 6px; }
+    .scout-template-btn:disabled { opacity: .7; cursor: default; }
+    .copy-template-btn.copied { background: var(--ok); }
 
+    .secondary-btn {
+      width: 100%; min-height: 40px; padding: 8px 14px;
+      border: 1px solid var(--accent-line); border-radius: var(--radius);
+      background: var(--accent-soft); color: var(--accent);
+      font-size: 13px; font-weight: 600;
+    }
+    .secondary-btn:hover:not(:disabled) { background: #e2e0f8; }
+    .secondary-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+    .text-btn {
+      border: none; background: none; padding: 4px 2px;
+      color: var(--accent); font-size: 12px; font-weight: 500;
+    }
+    .text-btn:hover { text-decoration: underline; }
+    .text-btn.danger { color: var(--ng); }
+
+    /* ── 状態表示 ───────────────────────────── */
     .status {
-      font-size: 12px; min-height: 18px;
       display: flex; align-items: center; gap: 6px;
-      margin: 8px 0 6px;
+      min-height: 20px; margin: 8px 0;
+      font-size: 12px;
     }
-    .status.loading { color: #534AB7; }
-    .status.error   { color: #A32D2D; }
-    .status.success { color: #085041; }
-    .status.idle    { color: #888780; }
+    .status.loading { color: var(--accent); }
+    .status.error   { color: var(--ng); }
+    .status.success { color: var(--ok); }
+    .status.idle    { color: var(--text-3); }
     .spinner {
-      width: 11px; height: 11px;
-      border: 2px solid #CECBF6; border-top-color: #534AB7;
-      border-radius: 50%; animation: spin .6s linear infinite; flex-shrink: 0;
+      width: 12px; height: 12px; flex-shrink: 0;
+      border: 2px solid var(--accent-line); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin .6s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    /* ── 折りたたみ（たまにしか使わないもの） ──── */
+    details.fold {
+      border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--bg);
+    }
+    details.fold + details.fold, .fold-group > * + * { margin-top: 8px; }
+    details.fold > summary {
+      list-style: none; display: flex; align-items: center; gap: 8px;
+      min-height: 40px; padding: 8px 12px; cursor: pointer; user-select: none;
+      font-size: 13px; font-weight: 600; border-radius: var(--radius);
+    }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary::after {
+      content: ''; margin-left: auto; flex-shrink: 0;
+      width: 7px; height: 7px; border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2);
+      transform: rotate(45deg) translateY(-2px); transition: transform .15s;
+    }
+    details.fold[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+    details.fold > summary:hover { background: var(--surface); }
+    details.fold > summary .sum-note { font-size: 11px; font-weight: 400; color: var(--text-3); }
+    details.fold > .fold-body { padding: 4px 12px 12px; }
+    details.fold.quiet { border-style: dashed; }
+
+    .section-title {
+      font-size: 11px; font-weight: 600; color: var(--text-3);
+      letter-spacing: .04em; margin: 20px 0 8px;
+    }
+    .section-title:first-child { margin-top: 0; }
+
+    .card {
+      border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 12px; background: var(--bg);
+    }
+    .setting-group + .setting-group { margin-top: 14px; }
+
+    /* ── 文生成 ─────────────────────────────── */
     .result-box {
-      background: #F8F7F3; border: 0.5px solid #d3d1c7;
-      border-radius: 8px; padding: 11px;
-      font-size: 13px; line-height: 1.7; color: #2c2c2a;
-      min-height: 70px; white-space: pre-wrap; word-break: break-all;
+      background: var(--surface); border-radius: var(--radius);
+      padding: 12px; min-height: 72px;
+      font-size: 13px; line-height: 1.75;
+      white-space: pre-wrap; word-break: break-all;
+    }
+    .action-row { display: flex; gap: 6px; margin-top: 8px; }
+    .action-row > .copy-btn, .action-row > .copy-template-btn { flex: 1; }
+    .copy-btn.copied { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+    .debug-output {
+      background: var(--surface); border-radius: var(--radius-sm); padding: 8px; margin-top: 8px;
+      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.5; color: var(--text-2); white-space: pre-wrap; word-break: break-all;
+      max-height: 200px; overflow-y: auto;
     }
 
-    .action-row { display: flex; gap: 6px; margin-top: 7px; }
-    .copy-btn {
-      flex: 1; padding: 7px;
-      background: #E1F5EE; color: #085041;
-      border: 0.5px solid #5DCAA5; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
+    /* ── ポジション提案 ─────────────────────── */
+    .suggest-card {
+      border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 12px; margin-bottom: 8px; background: var(--bg);
     }
-    .copy-btn:hover, .copy-btn.copied { background: #9FE1CB; }
-    .copy-template-btn {
-      flex: 1; padding: 7px;
-      background: #534AB7; color: #fff;
-      border: none; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
-    }
-    .copy-template-btn:hover { background: #3C3489; }
-    .copy-template-btn.copied { background: #085041; }
-    .regen-btn {
-      padding: 7px 12px;
-      background: #fff; color: #534AB7;
-      border: 0.5px solid #AFA9EC; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer; white-space: nowrap;
-    }
-    .regen-btn:hover { background: #EEEDFE; }
+    .suggest-card.best { border-color: var(--accent-line); box-shadow: inset 3px 0 0 var(--accent); }
+    .suggest-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .suggest-rank { font-size: 12px; font-weight: 600; color: var(--accent); }
+    .suggest-score { font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); padding: 2px 8px; border-radius: 99px; }
+    .suggest-position { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+    .suggest-reason { font-size: 12px; color: var(--text-2); line-height: 1.6; margin-bottom: 8px; }
+    .suggest-url { display: inline-block; font-size: 12px; color: var(--accent); margin-bottom: 8px; word-break: break-all; }
+    .use-position-btn { width: 100%; }
 
-    .hint { font-size: 10px; color: #888780; margin-top: 4px; line-height: 1.5; }
-
-    /* 候補者サマリーカード */
+    /* ── 一次選定 ───────────────────────────── */
+    .action-list { display: flex; flex-direction: column; gap: 10px; }
+    .action-item .hint { margin-top: 6px; }
+    .screening-result { margin-top: 12px; }
     .candidate-card {
-      background: #F0F4FF; border: 1.5px solid #A5B4FC;
-      border-radius: 10px; padding: 11px 14px; margin-bottom: 10px;
+      background: var(--surface); border-radius: var(--radius);
+      padding: 12px; margin-bottom: 10px;
     }
-    .candidate-card-label {
-      font-size: 10px; font-weight: 600; color: #4338CA;
-      letter-spacing: .04em; margin-bottom: 7px;
-    }
+    .candidate-card-label { font-size: 11px; font-weight: 600; color: var(--text-3); letter-spacing: .04em; margin-bottom: 6px; }
     .candidate-fields { display: flex; flex-direction: column; gap: 4px; }
-    .candidate-field {
-      display: flex; align-items: baseline; gap: 6px; font-size: 12px;
-    }
-    .candidate-field-name {
-      font-size: 10px; font-weight: 600; color: #6366F1;
-      min-width: 44px; flex-shrink: 0;
-    }
-    .candidate-field-value { color: #1E1B4B; font-weight: 500; }
-    .candidate-field-value.unknown { color: #9CA3AF; font-weight: 400; font-style: italic; }
-
-    /* 一次選定 */
-    .screening-result { margin-top: 10px; }
+    .candidate-field { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+    .candidate-field-name { font-size: 11px; font-weight: 600; color: var(--text-3); min-width: 44px; flex-shrink: 0; }
+    .candidate-field-value { font-weight: 500; }
+    .candidate-field-value.unknown { color: var(--text-3); font-weight: 400; }
 
     .overall-banner {
-      width: 100%; border-radius: 10px; padding: 14px 16px;
       display: flex; align-items: center; gap: 12px;
-      margin-bottom: 12px;
+      padding: 12px 14px; margin-bottom: 10px; border-radius: var(--radius); border: 1px solid;
     }
-    .overall-banner.ok   { background: #D1FAE5; border: 1.5px solid #34D399; }
-    .overall-banner.ng   { background: #FEE2E2; border: 1.5px solid #F87171; }
-    .overall-banner.warn { background: #FEF3C7; border: 1.5px solid #FBBF24; }
-    .overall-icon { font-size: 32px; flex-shrink: 0; line-height: 1; }
+    .overall-banner.ok   { background: var(--ok-bg);   border-color: var(--ok-line); }
+    .overall-banner.ng   { background: var(--ng-bg);   border-color: var(--ng-line); }
+    .overall-banner.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+    .overall-icon { font-size: 26px; line-height: 1; flex-shrink: 0; }
     .overall-text { flex: 1; }
-    .overall-label { font-size: 11px; font-weight: 500; margin-bottom: 2px; }
-    .overall-banner.ok   .overall-label { color: #065F46; }
-    .overall-banner.ng   .overall-label { color: #991B1B; }
-    .overall-banner.warn .overall-label { color: #78350F; }
-    .overall-verdict { font-size: 20px; font-weight: 800; line-height: 1; }
-    .overall-banner.ok   .overall-verdict { color: #059669; }
-    .overall-banner.ng   .overall-verdict { color: #DC2626; }
-    .overall-banner.warn .overall-verdict { color: #D97706; }
-    .overall-score { font-size: 12px; font-weight: 600; margin-top: 3px; }
-    .overall-banner.ok   .overall-score { color: #065F46; }
-    .overall-banner.ng   .overall-score { color: #991B1B; }
-    .overall-banner.warn .overall-score { color: #78350F; }
+    .overall-label { font-size: 11px; font-weight: 600; color: var(--text-2); }
+    .overall-verdict { font-size: 20px; font-weight: 700; line-height: 1.2; }
+    .overall-banner.ok   .overall-verdict { color: var(--ok); }
+    .overall-banner.ng   .overall-verdict { color: var(--ng); }
+    .overall-banner.warn .overall-verdict { color: var(--warn); }
+    .overall-score { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 2px; }
 
     .score-bar-wrap { margin-bottom: 10px; }
-    .score-bar-track {
-      height: 6px; background: #E5E7EB; border-radius: 99px; overflow: hidden;
-    }
-    .score-bar-fill {
-      height: 100%; border-radius: 99px;
-      transition: width .4s ease;
-    }
-    .score-bar-fill.ok   { background: #34D399; }
-    .score-bar-fill.ng   { background: #F87171; }
-    .score-bar-fill.warn { background: #FBBF24; }
+    .score-bar-track { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+    .score-bar-fill { height: 100%; border-radius: 99px; transition: width .4s ease; }
+    .score-bar-fill.ok { background: #2e9d63; }
+    .score-bar-fill.ng { background: #d9474e; }
+    .score-bar-fill.warn { background: #e0a42a; }
 
-    .criteria-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+    .criteria-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     .criterion-row {
       display: flex; align-items: flex-start; gap: 10px;
-      padding: 8px 11px; border-radius: 7px;
-      background: #F8F7F3; border: 1px solid #e0ddd6;
-      font-size: 12px;
+      padding: 8px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--line); background: var(--bg); font-size: 12px;
     }
-    .criterion-row.ok   { background: #ECFDF5; border-color: #6EE7B7; }
-    .criterion-row.ng   { background: #FEF2F2; border-color: #FCA5A5; }
-    .criterion-row.skip { background: #F9FAFB; border-color: #E5E7EB; opacity: 0.75; }
-    .criterion-icon { font-size: 15px; flex-shrink: 0; margin-top: 1px; }
+    .criterion-row.ok   { border-color: var(--ok-line); }
+    .criterion-row.ng   { border-color: var(--ng-line); background: var(--ng-bg); }
+    .criterion-row.skip { opacity: .7; }
+    .criterion-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
     .criterion-body { flex: 1; }
-    .criterion-name { font-weight: 700; font-size: 12px; }
-    .criterion-row.ok   .criterion-name { color: #065F46; }
-    .criterion-row.ng   .criterion-name { color: #991B1B; }
-    .criterion-row.skip .criterion-name { color: #6B7280; }
-    .criterion-detail { margin-top: 2px; font-size: 11px; line-height: 1.5; color: #4B5563; }
+    .criterion-name { font-weight: 600; font-size: 12px; }
+    .criterion-row.ok .criterion-name { color: var(--ok); }
+    .criterion-row.ng .criterion-name { color: var(--ng); }
+    .criterion-detail { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+    .comment-label { font-size: 11px; font-weight: 600; color: var(--text-3); margin-bottom: 4px; }
+    .screening-comment { background: var(--surface); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12px; line-height: 1.6; color: var(--text-2); }
 
-    .screening-comment {
-      background: #F8F7F3; border: 0.5px solid #d3d1c7;
-      border-radius: 6px; padding: 9px 11px;
-      font-size: 12px; line-height: 1.6; color: #5F5E5A;
+    /* 承認待ち */
+    .approval-toolbar { display: flex; gap: 8px; margin-bottom: 8px; }
+    .approval-toolbar select { flex: 1; }
+    .approval-count { font-size: 12px; color: var(--text-3); margin-bottom: 8px; }
+    .approval-list { max-height: 420px; overflow-y: auto; }
+    .approval-card {
+      border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 12px; margin-bottom: 8px; background: var(--bg);
     }
-    .comment-label { font-size: 10px; font-weight: 600; color: #888780; margin-bottom: 3px; }
+    .approval-card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .approval-card-platform {
+      font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px;
+      background: var(--surface-2); color: var(--text-2); flex-shrink: 0; white-space: nowrap;
+    }
+    .approval-card-meta { font-size: 12px; color: var(--text-2); }
+    .approval-card-reason { font-size: 12px; color: var(--text-2); line-height: 1.5; margin-bottom: 8px; }
+    .approval-card-position-label { font-size: 12px; font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+    .approval-card-room-link {
+      display: inline-block; margin-bottom: 8px; padding: 0; border: none; background: none;
+      font-size: 12px; color: var(--accent); text-decoration: underline; text-align: left;
+    }
+    .approval-card-profile-detail { margin-bottom: 8px; }
+    .approval-card-profile-detail summary { font-size: 12px; color: var(--accent); cursor: pointer; }
+    .approval-card-profile-text {
+      font-size: 12px; color: var(--text-2); line-height: 1.5; white-space: pre-wrap;
+      max-height: 200px; overflow-y: auto; margin-top: 6px; padding: 8px;
+      background: var(--surface); border-radius: var(--radius-sm);
+    }
+    .approval-card select { margin-bottom: 8px; }
+    .approval-card-actions { display: flex; gap: 6px; }
+    .approve-btn, .reject-btn { flex: 1; }
+    .approve-btn { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+    .approve-btn:hover { background: #d4eee1; }
+    .reject-btn { color: var(--ng); }
+    .reject-btn:hover { background: var(--ng-bg); }
 
-    /* 設定タブ */
-    .setting-group { margin-bottom: 14px; }
-    .setting-group .label { margin-bottom: 6px; }
+    .empty { padding: 24px 12px; text-align: center; color: var(--text-3); font-size: 12px; }
 
-    /* GAS設定UI */
-    .gas-section {
-      border: 1px solid #AFA9EC; border-radius: 10px;
-      padding: 12px; margin-bottom: 14px; background: #FAFAFF;
+    /* ── 相談 ───────────────────────────────── */
+    .chat-meta { font-size: 11px; color: var(--text-3); }
+    .chat-meta + .chat-meta { margin-bottom: 8px; color: var(--accent); }
+    .chat-log {
+      height: 360px; overflow-y: auto; padding: 12px;
+      border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--surface); font-size: 13px; line-height: 1.7;
     }
-    .gas-section-title {
-      font-size: 12px; font-weight: 700; color: #3C3489; margin-bottom: 10px;
-      display: flex; align-items: center; gap: 5px;
-    }
-    .gas-field { margin-bottom: 8px; }
-    .gas-field-label {
-      font-size: 10px; font-weight: 600; color: #5F5E5A;
-      margin-bottom: 3px; display: flex; align-items: center; gap: 5px;
-    }
-    .gas-badge {
-      font-size: 9px; font-weight: 600; padding: 1px 6px; border-radius: 8px;
-      background: #EEEDFE; color: #534AB7;
-    }
-    .gas-badge.required { background: #FEE2E2; color: #991B1B; }
-    .gas-badge.optional { background: #F0FDF4; color: #065F46; }
-    .gas-features {
-      background: #fff; border: 1px solid #AFA9EC;
-      border-radius: 7px; padding: 8px 10px; margin-top: 6px;
-    }
-    .gas-features-title {
-      font-size: 10px; font-weight: 600; color: #534AB7; margin-bottom: 5px;
-    }
-    .gas-feature-item {
-      font-size: 10px; color: #3C3489; line-height: 1.8;
-    }
-    .gas-advanced summary {
-      font-size: 10px; color: #888780; cursor: pointer; margin-top: 8px;
-      padding: 4px 0; user-select: none;
-    }
-    .gas-advanced summary:hover { color: #534AB7; }
-    .gas-advanced-content { margin-top: 8px; }
-    .gas-advanced-field { margin-bottom: 7px; }
-    .gas-advanced-field .gas-field-label { color: #888780; }
+    .chat-intro { color: var(--text-2); font-size: 12px; }
+    .chat-intro .caution { color: var(--warn); }
+    .chat-input-row { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }
+    .chat-input-row textarea { flex: 1; min-height: 56px; }
+    .chat-input-row .primary-btn { width: auto; }
+    .chat-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+    #chat-send-btn { min-height: 40px; padding: 8px 16px; }
 
-    /* トグルスイッチ */
-    .toggle-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 8px 0; border-bottom: 0.5px solid #DDD9F5;
-    }
-    .toggle-row:last-child { border-bottom: none; }
-    .toggle-text .toggle-label { font-size: 12px; color: #2c2c2a; font-weight: 500; }
-    .toggle-text .toggle-desc { font-size: 10px; color: #888780; margin-top: 1px; }
-    .toggle-switch {
-      position: relative; width: 38px; height: 21px; flex-shrink: 0;
-    }
-    .toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
-    .toggle-slider {
-      position: absolute; inset: 0; cursor: pointer;
-      background: #d3d1c7; border-radius: 21px; transition: .2s;
-    }
-    .toggle-slider::before {
-      content: ''; position: absolute;
-      width: 15px; height: 15px; left: 3px; bottom: 3px;
-      background: #fff; border-radius: 50%; transition: .2s;
-      box-shadow: 0 1px 3px rgba(0,0,0,.2);
-    }
-    .toggle-switch input:checked + .toggle-slider { background: #534AB7; }
-    .toggle-switch input:checked + .toggle-slider::before { transform: translateX(17px); }
-
-    /* チーム設定コード */
-    .setup-code-section {
-      border: 1px dashed #AFA9EC; border-radius: 10px;
-      padding: 11px; margin-bottom: 14px; background: #FAFAFF;
-    }
-    .setup-code-title {
-      font-size: 12px; font-weight: 700; color: #3C3489; margin-bottom: 4px;
-    }
-    .setup-code-desc { font-size: 10px; color: #888780; margin-bottom: 8px; line-height: 1.6; }
-    .setup-code-box {
-      width: 100%; min-height: 44px; padding: 7px 9px;
-      border: 0.5px solid #d3d1c7; border-radius: 6px;
-      font-size: 10px; font-family: monospace; color: #2c2c2a;
-      background: #fff; resize: none; outline: none; word-break: break-all;
-    }
-    .setup-code-box:focus { border-color: #7F77DD; }
-    .setup-code-btn-row { display: flex; gap: 6px; margin-top: 6px; }
-    .setup-code-msg { font-size: 11px; margin-top: 5px; display: none; }
-    .range-row { display: flex; align-items: center; gap: 6px; }
-    .range-row input[type="number"] { flex: 1; }
-    .range-sep { color: #888780; font-size: 12px; flex-shrink: 0; }
-
+    /* ── 設定 ───────────────────────────────── */
     .checkbox-group { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
     .checkbox-item {
-      display: flex; align-items: center; gap: 4px;
-      padding: 4px 10px;
-      border: 0.5px solid #d3d1c7; border-radius: 20px;
-      font-size: 11px; cursor: pointer;
-      transition: all .15s; user-select: none;
+      display: inline-flex; align-items: center; min-height: 30px; padding: 4px 12px;
+      border: 1px solid var(--line-strong); border-radius: 99px;
+      font-size: 12px; cursor: pointer; user-select: none; transition: background .15s;
     }
     .checkbox-item input { display: none; }
-    .checkbox-item.checked {
-      background: #EEEDFE; color: #3C3489;
-      border-color: #AFA9EC; font-weight: 500;
+    .checkbox-item:hover { background: var(--surface); }
+    .checkbox-item.checked { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); font-weight: 600; }
+    .range-row { display: flex; align-items: center; gap: 8px; }
+    .range-sep { color: var(--text-3); flex-shrink: 0; }
+    .income-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .income-table td { padding: 3px 0; }
+    .income-table td:first-child { width: 50%; color: var(--text-2); }
+    .income-table input { min-height: 30px; }
+    .result-panel {
+      margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm);
+      background: var(--surface); font-size: 12px; word-break: break-all;
     }
-    .checkbox-item:hover { background: #F8F7F3; }
-    .checkbox-item.checked:hover { background: #CECBF6; }
+    pre.result-panel { white-space: pre-wrap; font-size: 11px; line-height: 1.6; max-height: 320px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .budget-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+    .auto-run-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .switch-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
 
-    .settings-save-btn {
-      width: 100%; padding: 9px;
-      background: #534AB7; color: #fff;
-      border: none; border-radius: 8px;
-      font-size: 12px; font-weight: 500; cursor: pointer;
-      margin-top: 4px;
+    .save-bar {
+      position: sticky; bottom: 0;
+      margin: 16px -16px -16px; padding: 12px 16px;
+      background: rgba(255,255,255,.94); backdrop-filter: blur(6px);
+      border-top: 1px solid var(--line);
     }
-    .settings-save-btn:hover { background: #3C3489; }
-    .settings-saved { color: #085041; font-size: 11px; text-align: center; margin-top: 5px; display: none; }
-
-    /* ポジション提案カード */
-    .suggest-card {
-      border: 0.5px solid #d3d1c7; border-radius: 8px;
-      padding: 10px 12px; margin-bottom: 8px; background: #fff;
-    }
-    .suggest-card.best { border-color: #7F77DD; background: #FAFAFF; }
-    .suggest-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .suggest-rank { font-size: 11px; font-weight: 600; color: #534AB7; }
-    .suggest-score {
-      font-size: 11px; font-weight: 600;
-      background: #EEEDFE; color: #3C3489;
-      padding: 2px 7px; border-radius: 10px;
-    }
-    .suggest-position { font-size: 13px; font-weight: 600; color: #2c2c2a; margin-bottom: 5px; }
-    .suggest-reason { font-size: 11px; color: #5F5E5A; line-height: 1.6; margin-bottom: 7px; }
-    .suggest-url { display: inline-block; font-size: 11px; color: #4B42A3; text-decoration: underline; margin-bottom: 7px; word-break: break-all; }
-    .use-position-btn {
-      width: 100%; padding: 6px;
-      background: #EEEDFE; color: #3C3489;
-      border: 0.5px solid #AFA9EC; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
-    }
-    .use-position-btn:hover { background: #CECBF6; }
-    .scout-template-btn {
-      width: 100%; padding: 6px; margin-top: 5px;
-      background: #3C3489; color: #fff;
-      border: 0.5px solid #3C3489; border-radius: 6px;
-      font-size: 11px; font-weight: 600; cursor: pointer;
-    }
-    .scout-template-btn:hover:not(:disabled) { background: #2E2870; }
-    .scout-template-btn:disabled { opacity: 0.7; cursor: default; }
-
-    .debug-btn {
-      width: 100%; padding: 5px;
-      background: #fff; color: #aaa;
-      border: 0.5px solid #e0ddd6; border-radius: 6px;
-      font-size: 10px; cursor: pointer; margin-top: 8px;
-    }
-    .debug-btn:hover { color: #5F5E5A; background: #F8F7F3; }
-    .debug-output {
-      background: #F8F7F3; border: 0.5px solid #d3d1c7;
-      border-radius: 6px; padding: 7px; margin-top: 5px;
-      font-size: 10px; font-family: monospace;
-      line-height: 1.5; color: #5F5E5A;
-      white-space: pre-wrap; word-break: break-all;
-      max-height: 180px; overflow-y: auto;
-    }
-
-    .position-row { margin-bottom: 10px; }
-
-    /* 承認待ちカード */
-    .approval-card {
-      border: 0.5px solid #d3d1c7; border-radius: 8px;
-      padding: 10px 12px; margin-bottom: 8px; background: #fff;
-    }
-    .approval-card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-    .approval-card-platform {
-      font-size: 10px; font-weight: 600; padding: 2px 6px;
-      border-radius: 10px; background: #EEEDFE; color: #3C3489; flex-shrink: 0;
-    }
-    .approval-card-meta { font-size: 11px; color: #5F5E5A; }
-    .approval-card-reason { font-size: 11px; color: #888780; line-height: 1.5; margin-bottom: 7px; }
-    .approval-card-position-label { font-size: 11px; color: #3C3489; font-weight: 500; margin-bottom: 3px; line-height: 1.4; word-break: break-word; }
-    .approval-card-room-link {
-      display: inline-block; font-size: 11px; color: #3C3489; margin-bottom: 7px;
-      text-decoration: underline; background: none; border: none; padding: 0; cursor: pointer;
-      font-family: inherit;
-    }
-    .approval-card-room-link:hover { color: #1e1a6b; }
-    .approval-card-profile-detail { margin-bottom: 7px; }
-    .approval-card-profile-detail summary {
-      font-size: 11px; color: #3C3489; cursor: pointer; user-select: none;
-    }
-    .approval-card-profile-text {
-      font-size: 11px; color: #5F5E5A; line-height: 1.5; white-space: pre-wrap;
-      max-height: 200px; overflow-y: auto; margin-top: 5px; padding: 6px;
-      background: #F7F7F5; border-radius: 6px; border: 1px solid #E5E4E0;
-    }
-    .approval-card select { margin-bottom: 7px; }
-    .approval-card-actions { display: flex; gap: 6px; }
-    .approve-btn {
-      flex: 1; padding: 7px;
-      background: #D1FAE5; color: #065F46;
-      border: 0.5px solid #34D399; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
-    }
-    .approve-btn:hover { background: #A7F3D0; }
-    .reject-btn {
-      flex: 1; padding: 7px;
-      background: #FEE2E2; color: #991B1B;
-      border: 0.5px solid #F87171; border-radius: 6px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
-    }
-    .reject-btn:hover { background: #FECACA; }
-
-    /* 履歴タブ */
-    .history-item {
-      display: flex; align-items: flex-start; gap: 8px;
-      padding: 7px 10px;
-      border-bottom: 0.5px solid #e0ddd6; font-size: 11px;
-    }
-    .history-item:last-child { border-bottom: none; }
-    .history-item-platform {
-      font-size: 10px; font-weight: 600; padding: 2px 6px;
-      border-radius: 10px; background: #EEEDFE; color: #3C3489;
-      white-space: nowrap; flex-shrink: 0; margin-top: 1px;
-    }
-    .history-item-body { flex: 1; min-width: 0; }
-    .history-item-company { font-weight: 600; color: #2c2c2a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .history-item-pos { font-size: 10px; color: #6366F1; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .history-item-meta { font-size: 10px; color: #888780; margin-top: 1px; }
-    .history-item-days { font-size: 10px; padding: 2px 6px; border-radius: 10px; flex-shrink: 0; margin-top: 1px; }
-    .history-item-days.rescoutable { background: #FEF3C7; color: #D97706; }
-    .history-item-days.recent { background: #FEE2E2; color: #B91C1C; }
-    .reply-btn { font-size: 10px; padding: 2px 7px; border-radius: 10px; border: 1px solid #6366F1; color: #6366F1; background: #fff; cursor: pointer; flex-shrink: 0; margin-top: 1px; white-space: nowrap; }
-    .reply-btn:hover { background: #EEF2FF; }
-    .reply-tag { font-size: 10px; padding: 2px 7px; border-radius: 10px; background: #D1FAE5; color: #065F46; flex-shrink: 0; margin-top: 1px; white-space: nowrap; }
+    .settings-saved { color: var(--ok); font-size: 12px; text-align: center; margin-top: 6px; display: none; }
   </style>
 </head>
 <body>
 
-<div class="header">
-  <div class="logo">S</div>
+<header class="header">
+  <div class="logo" aria-hidden="true">S</div>
   <div class="header-text">
-    <div class="title">パーソナライズ文ジェネレーター</div>
-    <div class="sub">Snow-we.Inc — v1.14.0</div>
+    <div class="title">Snow-we スカウト</div>
+    <div class="sub" id="app-version">Snow-we.Inc</div>
   </div>
-</div>
+</header>
 
 <!-- 会社の Google アカウントでのログイン。承認待ちリスト・送信の記録をログインした鍵で読み書きする -->
-<div id="login-bar" style="display:flex; align-items:center; gap:8px; margin:8px 16px 0; padding:6px 10px; border:1px solid #D3D1C7; border-radius:6px; font-size:11px; color:#444441;">
-  <span id="login-status" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">ログイン状態を確認中…</span>
-  <button id="login-btn" class="save-btn" style="padding:3px 10px; font-size:11px; display:none;">会社のGoogleでログイン</button>
-  <button id="logout-btn" style="padding:3px 8px; font-size:10px; border-radius:4px; border:1px solid #D3D1C7; background:#fff; cursor:pointer; display:none;">ログアウト</button>
+<div id="login-bar" class="login-bar">
+  <span class="dot" aria-hidden="true"></span>
+  <span id="login-status">ログイン状態を確認中…</span>
+  <button id="login-btn" class="btn" style="display:none;">会社のGoogleでログイン</button>
+  <button id="logout-btn" class="text-btn" style="display:none;">ログアウト</button>
 </div>
-<div id="login-error" style="display:none; margin:4px 16px 0; font-size:10px; color:#A32D2D; line-height:1.5;"></div>
+<div id="login-error" class="login-error" style="display:none;"></div>
 <!-- ログインしていないときだけ出す。ほかの機能はログインするまで隠す（popup.js の lockUntilLogin） -->
-<div id="login-gate" style="display:none; margin:12px 16px; padding:14px 12px; border:2px solid #b91c1c; border-radius:8px; background:#FEF2F2; color:#7F1D1D; font-size:12px; line-height:1.7;">
-  <div style="font-weight:700; font-size:13px; margin-bottom:4px;">🔒 会社のGoogleアカウントでログインしてください</div>
+<div id="login-gate" class="login-gate" style="display:none;">
+  <strong>会社のGoogleアカウントでログインしてください</strong>
   この拡張機能は、ログインするまで使えません。上の「会社のGoogleでログイン」を押してください。<br>
   送ったスカウトの記録は消えずに残り、ログインするとまとめて送られます。
 </div>
-<style>
-  body.login-required .api-section, body.login-required .tabs, body.login-required .tab-content,
-  body.login-required #anomaly-banner { display: none !important; }
-</style>
 
-<div id="anomaly-banner" style="display:none; background:#FEF3C7; border:1px solid #F59E0B; border-radius:6px; padding:8px 10px; margin:8px 16px 0; font-size:11px; color:#78350F; line-height:1.5;">
-  <div id="anomaly-banner-text" style="white-space:pre-line;"></div>
-  <button id="anomaly-ack-btn" style="margin-top:6px; font-size:10px; padding:3px 8px; border-radius:4px; border:1px solid #F59E0B; background:#fff; cursor:pointer;">確認済みにする</button>
+<div id="anomaly-banner" class="notice" style="display:none;" role="status">
+  <div id="anomaly-banner-text" class="notice-text"></div>
+  <button id="anomaly-ack-btn" class="btn">確認済みにする</button>
 </div>
 
-<div class="api-section">
-  <div class="label">Claude API Key</div>
-  <div class="api-row">
-    <input type="password" id="api-key" placeholder="sk-ant-api03-..." />
-    <button class="save-btn" id="save-btn">保存</button>
-  </div>
-  <div id="api-cost-display" style="font-size:10px; color:#888780; margin-top:4px;"></div>
-  <!-- 利用額を表示するだけでは、気づいたときには使い切っている。
-       上限に達したらAPIを呼ばないようにする（0で無制限） -->
-  <div style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:10px; color:#888780;">
-    <span>上限 1日</span>
-    <span>$</span><input type="number" id="budget-daily" min="0" step="1"
-      style="width:52px; padding:2px 4px; font-size:10px;" />
-    <span>／ 1か月</span>
-    <span>$</span><input type="number" id="budget-monthly" min="0" step="10"
-      style="width:60px; padding:2px 4px; font-size:10px;" />
-    <button class="save-btn" id="budget-save-btn" style="padding:2px 8px; font-size:10px;">保存</button>
-  </div>
-  <div id="budget-status" style="font-size:10px; color:#888780; margin-top:3px;"></div>
-</div>
+<nav class="tabs" role="tablist">
+  <button class="tab-btn active" data-tab="generate">文生成</button>
+  <button class="tab-btn" data-tab="suggest">ポジション</button>
+  <button class="tab-btn" data-tab="screening">選定</button>
+  <button class="tab-btn" data-tab="chat">相談</button>
+  <button class="tab-btn" data-tab="settings">設定</button>
+</nav>
 
-<div class="tabs">
-  <button class="tab-btn active" data-tab="generate">✍️ 文生成</button>
-  <button class="tab-btn" data-tab="suggest">🎯 ポジション</button>
-  <button class="tab-btn" data-tab="screening">🔍 一次選定</button>
-  <button class="tab-btn" data-tab="approval">✅ 承認待ち</button>
-  <button class="tab-btn" data-tab="history">📋 履歴</button>
-  <button class="tab-btn" data-tab="chat">💬 相談</button>
-  <button class="tab-btn" data-tab="settings">⚙️ 設定</button>
-</div>
-
-<!-- タブ1: パーソナライズ文生成 -->
-<div class="tab-content active" id="tab-generate">
+<!-- ───────── 文生成 ───────── -->
+<section class="tab-content active" id="tab-generate">
   <select id="position-select" style="display:none;">
     <!-- 選択肢は background.js の POSITION_LIST で管理 -->
   </select>
 
-  <button class="primary-btn" id="generate-btn">プロフィールを取得してパーソナライズ文を生成</button>
+  <p class="lead">候補者のプロフィール画面を開いた状態で押すと、1〜2文のパーソナライズ文を作ります。</p>
+  <button class="primary-btn" id="generate-btn">パーソナライズ文を生成</button>
   <div class="status idle" id="status">候補者のプロフィールページで実行してください</div>
 
   <div id="result-section" style="display:none;">
-    <div class="label">生成されたパーソナライズ文</div>
+    <span class="label">生成されたパーソナライズ文</span>
     <div class="result-box" id="result-text"></div>
     <div class="action-row">
       <button class="copy-btn" id="copy-btn">文のみコピー</button>
       <button class="copy-template-btn" id="copy-template-btn">テンプレ全文をコピー</button>
       <button class="regen-btn" id="regen-btn">再生成</button>
     </div>
-    <div class="hint">「テンプレ全文をコピー」でポジション名入り全文をコピーできます</div>
+    <p class="hint">「テンプレ全文をコピー」でポジション名入りの全文をコピーできます</p>
   </div>
 
-  <button class="debug-btn" id="debug-btn">🔍 診断情報を取得（不具合時）</button>
-  <div id="debug-section" style="display:none;">
-    <div class="debug-output" id="debug-output"></div>
-  </div>
-</div>
+  <details class="fold quiet" style="margin-top:16px;">
+    <summary>うまく動かないとき</summary>
+    <div class="fold-body">
+      <p class="hint" style="margin:0 0 8px;">画面から読み取れた内容を表示します。担当者に送ると原因を調べやすくなります。</p>
+      <button class="btn btn-block debug-btn" id="debug-btn">診断情報を取得</button>
+      <div id="debug-section" style="display:none;">
+        <div class="debug-output" id="debug-output"></div>
+      </div>
+    </div>
+  </details>
+</section>
 
-<!-- タブ2: ポジション提案 -->
-<div class="tab-content" id="tab-suggest">
-  <div style="margin-bottom:10px; font-size:12px; color:#5F5E5A; line-height:1.6;">
-    候補者の経歴を分析し、最適なポジションを提案します。
-  </div>
-  <button class="primary-btn" id="suggest-btn">🎯 最適ポジションを分析・提案する</button>
+<!-- ───────── ポジション提案 ───────── -->
+<section class="tab-content" id="tab-suggest">
+  <p class="lead">候補者の経歴を読み取り、合いそうなポジションを提案します。</p>
+  <button class="primary-btn" id="suggest-btn">合うポジションを提案</button>
   <div class="status idle" id="suggest-status">候補者のプロフィールページで実行してください</div>
   <div id="suggest-result" style="display:none;">
-    <div class="label" style="margin-bottom:8px;">推奨ポジション</div>
+    <span class="label" style="margin-bottom:8px;">おすすめのポジション</span>
     <div id="suggest-cards"></div>
-    <div class="hint">「このポジションで生成」を押すとパーソナライズ文タブに移動して生成開始します</div>
+    <p class="hint">「このポジションで生成」を押すと、文生成タブに移って生成を始めます</p>
   </div>
-</div>
+</section>
 
-<!-- タブ3: 一次選定 -->
-<div class="tab-content" id="tab-screening">
-  <div style="margin-bottom:10px; font-size:12px; color:#5F5E5A; line-height:1.6;">
-    設定した選定基準で候補者を自動判定します。基準は⚙️設定タブで変更できます。
+<!-- ───────── 一次選定 ───────── -->
+<section class="tab-content" id="tab-screening">
+  <p class="lead">設定タブの「一次選定の基準」で、候補者がスカウト対象かを AI が判定します。</p>
+
+  <div class="action-list">
+    <div class="action-item">
+      <button class="primary-btn" id="batch-screening-btn">一覧の全員を判定</button>
+      <p class="hint">一覧画面で使います。画面に出ている候補者全員に OK・要確認・NG の印を付けます。<strong>判定するだけで、ほかには何もしません。</strong></p>
+    </div>
+    <div class="action-item">
+      <button class="secondary-btn" id="auto-add-btn">OKの人を検討リストに自動追加</button>
+      <p class="hint">判定したうえで、OK の人を媒体の「検討中リスト」に自動で追加し、ページもめくって続けます。追加した人は下の「承認待ち」に入ります。</p>
+    </div>
+    <div class="action-item">
+      <button class="btn btn-block" id="screening-btn">開いている1人を詳しく判定</button>
+      <p class="hint">候補者の詳細画面で使います。基準ごとの判定理由まで表示します。</p>
+    </div>
   </div>
-  <button class="primary-btn" id="batch-screening-btn" style="margin-bottom:6px;">⚡ 一覧の全候補者を一括判定</button>
-  <button class="primary-btn" id="auto-add-btn" style="background:#0369a1; margin-bottom:6px;">🤖 OK候補を検討リストに自動追加</button>
-  <button class="primary-btn" id="screening-btn" style="background:#888780; font-size:12px; padding:8px;">🔍 選択中の1人を判定（詳細表示後）</button>
+
   <div class="status idle" id="screening-status">一覧画面で実行してください</div>
   <div class="screening-result" id="screening-result" style="display:none;">
     <div id="candidate-card"></div>
@@ -586,389 +526,276 @@
     <div class="screening-comment" id="screening-comment"></div>
     <div id="screening-feedback" style="display:none; margin-top:8px;"></div>
   </div>
-</div>
 
-<!-- タブ: 承認待ち（AIが星をつけた候補者のレビュー） -->
-<div class="tab-content" id="tab-approval">
-  <div style="margin-bottom:10px; font-size:12px; color:#5F5E5A; line-height:1.6;">
-    AIが選定・星付けした候補者を確認し、ポジションの承認・修正・却下ができます。承認した候補者がRPA自動送信の対象になります。
-  </div>
-  <div style="display:flex; gap:6px; margin-bottom:8px;">
-    <select id="approval-recruiter-filter" style="flex:1; font-size:11px; padding:4px;">
-      <option value="">全員</option>
-    </select>
-    <button class="save-btn" id="approval-refresh-btn" style="flex:1; font-size:11px;">🔄 更新</button>
-  </div>
-  <div style="font-size:10px; color:#888780; margin-bottom:5px;" id="approval-count-label">読み込み中...</div>
-  <div id="approval-list" style="max-height:320px; overflow-y:auto;">
-    <div style="padding:20px; text-align:center; color:#aaa; font-size:12px;">読み込み中...</div>
-  </div>
-</div>
-
-<!-- タブ4: 履歴 -->
-<div class="tab-content" id="tab-history">
-  <div id="history-stats" style="display:flex; gap:8px; margin-bottom:10px;">
-    <div style="flex:1; background:#F0F4FF; border:1px solid #A5B4FC; border-radius:8px; padding:8px 10px; text-align:center;">
-      <div style="font-size:20px; font-weight:700; color:#4338CA;" id="history-total">0</div>
-      <div style="font-size:10px; color:#6366F1; margin-top:2px;">スカウト済み</div>
-    </div>
-    <div style="flex:1; background:#F0FDF4; border:1px solid #86EFAC; border-radius:8px; padding:8px 10px; text-align:center;">
-      <div style="font-size:20px; font-weight:700; color:#16A34A;" id="history-recent">0</div>
-      <div style="font-size:10px; color:#16A34A; margin-top:2px;">直近30日</div>
-    </div>
-    <div style="flex:1; background:#FEF3C7; border:1px solid #FCD34D; border-radius:8px; padding:8px 10px; text-align:center;">
-      <div style="font-size:20px; font-weight:700; color:#D97706;" id="history-rescoutable">0</div>
-      <div style="font-size:10px; color:#D97706; margin-top:2px;">再スカウト可</div>
-    </div>
-  </div>
-
-  <div style="display:flex; gap:6px; margin-bottom:6px;">
-    <button class="save-btn" id="history-export-btn" style="flex:1; font-size:11px;">📥 エクスポート</button>
-    <button class="save-btn" id="history-import-btn" style="flex:1; font-size:11px;">📤 インポート</button>
-    <button class="save-btn" id="history-manual-btn" style="flex:1; font-size:11px;">✏️ 手動追加</button>
-    <input type="file" id="history-import-file" accept=".csv" style="display:none;">
-  </div>
-  <div style="display:flex; gap:6px; margin-bottom:10px;">
-    <button class="save-btn" id="history-resend-btn" style="flex:1; font-size:11px; background:#D97706; color:#fff; border-color:#D97706;">📡 未送信をGASに再送</button>
-    <button class="save-btn" id="history-sync-btn" style="flex:1; font-size:11px; background:#4338CA; color:#fff; border-color:#4338CA;">🔄 チーム同期</button>
-  </div>
-  <div id="history-import-hint" style="font-size:10px; color:#888; margin-bottom:8px; display:none; line-height:1.5;">
-    CSVの列: 送信日時, 会社名, 年齢, 大学, ポジション名, 業界, 媒体<br>
-    ※1行目がヘッダーの場合は自動スキップします
-  </div>
-  <div id="history-manual-form" style="display:none; background:#f9f8f6; border:0.5px solid #d9d6cf; border-radius:6px; padding:10px; margin-bottom:8px;">
-    <div style="font-size:11px; font-weight:600; margin-bottom:6px; color:#3C3489;">手動でスカウト記録を追加</div>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; font-size:11px;">
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">会社名 *</div><input type="text" id="manual-company" placeholder="例: 株式会社〇〇" style="width:100%; box-sizing:border-box;"></div>
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">年齢</div><input type="text" id="manual-age" placeholder="例: 32歳" style="width:100%; box-sizing:border-box;"></div>
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">大学</div><input type="text" id="manual-univ" placeholder="例: 東京大学" style="width:100%; box-sizing:border-box;"></div>
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">ポジション</div><input type="text" id="manual-position" placeholder="例: AC) PMO" style="width:100%; box-sizing:border-box;"></div>
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">媒体</div>
-        <select id="manual-platform" style="width:100%; box-sizing:border-box; font-size:11px; padding:4px 6px;">
-          <option value="bizreach">Bizreach</option>
-          <option value="rds">RDS</option>
-          <option value="dodax">Doda X</option>
-          <option value="ambi">AMBI</option>
-          <option value="green">Green</option>
-          <option value="mynavi">Mynavi</option>
+  <!-- 自動追加した候補者を人が確認する場所。自動追加の続きの作業なので、同じタブに置く -->
+  <details class="fold" id="approval-section" style="margin-top:16px;">
+    <summary>承認待ち <span class="sum-note">自動追加した人の確認</span></summary>
+    <div class="fold-body">
+      <p class="hint" style="margin:0 0 8px;">ポジションを確かめて承認すると、RPA の自動送信の対象になります。</p>
+      <div class="approval-toolbar">
+        <select id="approval-recruiter-filter" aria-label="担当者で絞り込む">
+          <option value="">全員</option>
         </select>
+        <button class="btn" id="approval-refresh-btn">更新</button>
       </div>
-      <div><div class="label" style="font-size:10px; margin-bottom:2px;">送信日</div><input type="date" id="manual-date" style="width:100%; box-sizing:border-box; font-size:11px;"></div>
+      <div class="approval-count" id="approval-count-label">読み込み中...</div>
+      <div class="approval-list" id="approval-list">
+        <div class="empty">読み込み中...</div>
+      </div>
     </div>
-    <div style="display:flex; gap:6px; margin-top:8px;">
-      <button class="save-btn" id="manual-save-btn" style="flex:1; font-size:11px; background:#6366F1; color:#fff; border-color:#6366F1;">保存</button>
-      <button class="debug-btn" id="manual-cancel-btn" style="flex:1; font-size:11px;">キャンセル</button>
-    </div>
-  </div>
+  </details>
+</section>
 
-  <div style="font-size:10px; color:#888780; margin-bottom:5px;" id="history-count-label">読み込み中...</div>
-  <div id="history-list" style="max-height:260px; overflow-y:auto; border:0.5px solid #e0ddd6; border-radius:6px;">
-    <div style="padding:20px; text-align:center; color:#aaa; font-size:12px;">データなし</div>
-  </div>
+<!-- ───────── 相談 ───────── -->
+<section class="tab-content" id="tab-chat">
+  <div id="chat-knowledge-status" class="chat-meta"></div>
+  <div id="chat-candidate-status" class="chat-meta"></div>
 
-  <button class="debug-btn" id="history-clear-btn" style="margin-top:8px; color:#c04040;">🗑️ 履歴をすべてクリア</button>
-  <div id="history-msg" style="font-size:11px; text-align:center; margin-top:5px; display:none;"></div>
-</div>
-
-<!-- タブ5: 設定 -->
-<!-- タブ6: 社内ナレッジへの相談 -->
-<div class="tab-content" id="tab-chat">
-  <div id="chat-knowledge-status" style="font-size:10px; color:#888780; margin-bottom:4px;"></div>
-  <div id="chat-candidate-status" style="font-size:10px; color:#4338CA; margin-bottom:6px;"></div>
-
-  <div id="chat-log" style="border:1px solid #E5E3DD; border-radius:8px; padding:10px;
-       height:360px; overflow-y:auto; background:#FCFCFA; font-size:12px; line-height:1.7;">
-    <div style="color:#888780;">
-      社内ナレッジ（scoutのFAQ）とポジション情報をもとに答えます。<br>
-      例：「このファームの選考は何次まで？」「未経験可のポジションは？」<br>候補者について聞くときは、下の「画面の候補者を読み込む」を先に押してください。<br>
-      <span style="color:#B45309;">候補者の氏名や経歴は入力しないでください。</span>
+  <div id="chat-log" class="chat-log">
+    <div class="chat-intro">
+      社内ナレッジ（scout の FAQ）とポジション情報をもとに答えます。<br>
+      例：「このファームの選考は何次まで？」「未経験可のポジションは？」<br>
+      候補者について聞くときは、先に下の「画面の候補者を読み込む」を押してください。<br>
+      <span class="caution">候補者の氏名や経歴は入力しないでください。</span>
     </div>
   </div>
 
-  <div style="display:flex; gap:6px; margin-top:8px;">
-    <textarea id="chat-input" rows="2" placeholder="質問を入力（Enterで送信 / Shift+Enterで改行）"
-      style="flex:1; padding:8px; border:1px solid #E5E3DD; border-radius:8px;
-             font-size:12px; font-family:inherit; resize:vertical;"></textarea>
-    <button id="chat-send-btn" style="white-space:nowrap;">送信</button>
+  <div class="chat-input-row">
+    <textarea id="chat-input" rows="2" placeholder="質問を入力（Enterで送信 / Shift+Enterで改行）"></textarea>
+    <button id="chat-send-btn" class="primary-btn">送信</button>
   </div>
 
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-    <div style="display:flex; gap:6px;">
-      <button id="chat-load-candidate-btn" style="font-size:10px; padding:4px 8px;">👤 画面の候補者を読み込む</button>
-      <button id="chat-reset-btn" style="font-size:10px; padding:4px 8px; background:#F5F4F0;
-              color:#5A5852; border:1px solid #E5E3DD;">会話をリセット</button>
+  <div class="chat-tools">
+    <div class="row">
+      <button id="chat-load-candidate-btn" class="btn">画面の候補者を読み込む</button>
+      <button id="chat-reset-btn" class="text-btn">会話をリセット</button>
     </div>
-    <button id="chat-reload-knowledge-btn" style="font-size:10px; padding:4px 8px; background:#F5F4F0;
-            color:#5A5852; border:1px solid #E5E3DD;">ナレッジを取り直す</button>
+    <button id="chat-reload-knowledge-btn" class="text-btn">ナレッジを取り直す</button>
   </div>
-  <div id="chat-status" style="font-size:11px; margin-top:6px;"></div>
-</div>
+  <div id="chat-status" class="status idle" style="min-height:0;"></div>
+</section>
 
-<div class="tab-content" id="tab-settings">
-  <div style="border:1px solid #E5E3DD; border-radius:8px; padding:10px; margin-bottom:12px; background:#FCFCFA;">
-    <div style="font-size:12px; font-weight:600; margin-bottom:4px;">🔎 送る前に、記録されるか確かめる</div>
-    <div style="font-size:10px; color:#888780; margin-bottom:8px;">
-      送信する直前の状態で押すと、記録に使うのとまったく同じ処理を最後まで走らせて、
-      このまま送れば記録されるかを先に判定します。読み取るだけで、記録も送信もしません。
-      記録されない場合はその理由が出ます。画面の表示と違う項目があれば、それが直すべき場所です。
+<!-- ───────── 設定 ───────── -->
+<section class="tab-content" id="tab-settings">
+
+  <div class="section-title">AI</div>
+  <div class="card">
+    <label class="label" for="api-key">Claude APIキー</label>
+    <div class="row">
+      <input class="grow" type="password" id="api-key" placeholder="sk-ant-api03-..." autocomplete="off" />
+      <button class="save-btn" id="save-btn">保存</button>
     </div>
-    <button id="diagnose-btn" style="font-size:11px; padding:5px 10px;">送ったら記録されるか調べる</button>
-    <pre id="diagnose-result" style="display:none; margin-top:8px; font-size:10px; line-height:1.6;
-         white-space:pre-wrap; word-break:break-all; background:#F5F4F0; border:1px solid #E5E3DD;
-         border-radius:6px; padding:8px; max-height:320px; overflow:auto;"></pre>
-    <button id="diagnose-copy-btn" style="display:none; font-size:10px; padding:4px 8px; margin-top:6px;
-            background:#F5F4F0; color:#5A5852; border:1px solid #E5E3DD;">結果をコピー</button>
-  </div>
+    <div id="api-cost-display" class="hint"></div>
 
-
-  <div class="setting-group">
-    <div class="label">年齢（歳）</div>
-    <div class="range-row">
-      <input type="number" id="age-min" placeholder="下限（例: 28）" min="18" max="70">
-      <span class="range-sep">〜</span>
-      <input type="number" id="age-max" placeholder="上限（例: 50）" min="18" max="70">
+    <!-- 利用額を表示するだけでは、気づいたときには使い切っている。
+         上限に達したらAPIを呼ばないようにする（0で無制限） -->
+    <span class="label" style="margin-top:12px;">利用額の上限</span>
+    <div class="budget-row">
+      <span>1日 $</span><input class="input-sm" type="number" id="budget-daily" min="0" step="1" aria-label="1日の上限（ドル）" />
+      <span>1か月 $</span><input class="input-sm" type="number" id="budget-monthly" min="0" step="10" aria-label="1か月の上限（ドル）" />
+      <button class="save-btn" id="budget-save-btn">保存</button>
     </div>
-  </div>
+    <div id="budget-status" class="hint"></div>
 
-  <div class="setting-group">
-    <div class="label">年齢別 最低年収（万円・空欄でデフォルト値を使用）</div>
-    <table style="width:100%; border-collapse:collapse; font-size:11px;">
-      <tr style="color:#888780;">
-        <td style="padding:3px 6px 3px 0; width:55%;">年齢</td>
-        <td style="padding:3px 0;">最低年収（万円）</td>
-      </tr>
-      <tr>
-        <td style="padding:3px 6px 3px 0;">20代</td>
-        <td><input type="number" id="income-20s" placeholder="400" min="0" max="5000" style="width:100%;"></td>
-      </tr>
-      <tr>
-        <td style="padding:3px 6px 3px 0;">30〜35歳</td>
-        <td><input type="number" id="income-30to35" placeholder="550" min="0" max="5000" style="width:100%;"></td>
-      </tr>
-      <tr>
-        <td style="padding:3px 6px 3px 0;">36〜39歳</td>
-        <td><input type="number" id="income-36to39" placeholder="650" min="0" max="5000" style="width:100%;"></td>
-      </tr>
-      <tr>
-        <td style="padding:3px 6px 3px 0;">40〜42歳</td>
-        <td><input type="number" id="income-40to42" placeholder="800" min="0" max="5000" style="width:100%;"></td>
-      </tr>
-      <tr>
-        <td style="padding:3px 6px 3px 0;">43〜45歳</td>
-        <td><input type="number" id="income-43to45" placeholder="1000" min="0" max="5000" style="width:100%;"></td>
-      </tr>
-    </table>
-    <div style="font-size:10px; color:#888780; margin-top:4px;">46歳以上は財務・経理職歴がある場合のみ「要確認」で通過</div>
-  </div>
-
-  <div class="setting-group">
-    <div class="label">社格条件（複数選択可）</div>
-    <div class="checkbox-group" id="company-tier-group">
-      <label class="checkbox-item" data-value="上場企業">
-        <input type="checkbox" value="上場企業">上場企業
-      </label>
-      <label class="checkbox-item" data-value="大手企業">
-        <input type="checkbox" value="大手企業">大手企業
-      </label>
-      <label class="checkbox-item" data-value="外資系">
-        <input type="checkbox" value="外資系">外資系
-      </label>
-      <label class="checkbox-item" data-value="コンサルファーム">
-        <input type="checkbox" value="コンサルファーム">コンサルファーム
-      </label>
-      <label class="checkbox-item" data-value="メガベンチャー">
-        <input type="checkbox" value="メガベンチャー">メガベンチャー
-      </label>
-      <label class="checkbox-item" data-value="不問">
-        <input type="checkbox" value="不問">不問
-      </label>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn grow" id="api-test-btn">APIキーの接続を確かめる</button>
     </div>
+    <div id="api-test-result" class="result-panel" style="display:none;"></div>
   </div>
 
-  <div class="setting-group">
-    <div class="label">学歴条件</div>
-    <select id="education-req">
-      <option value="不問">不問</option>
-      <option value="大卒以上">大卒以上</option>
-      <option value="大学院卒以上">大学院卒以上</option>
-      <option value="旧帝大・早慶以上">旧帝大・早慶以上</option>
+  <div class="section-title">記録</div>
+  <div class="card">
+    <label class="label" for="gas-recruiter">担当者名</label>
+    <select id="gas-recruiter">
+      <option value="">-- 自分の名前を選択 --</option>
+      <!-- 名前の一覧は staff-from-account.js の STAFF_BY_ACCOUNT_NAME から popup.js が作る -->
     </select>
+    <div id="gas-recruiter-note" class="hint"></div>
   </div>
 
-  <div class="setting-group">
-    <div class="label">最低在籍期間（年・空欄で不問）</div>
-    <input type="number" id="min-tenure" placeholder="例: 2" min="0.5" max="10" step="0.5" style="width:100%;">
-    <div style="font-size:10px; color:#888; margin-top:3px;">直近の職歴でこの年数未満の在籍はNGと判定します</div>
-  </div>
+  <div class="section-title">たまに使うもの</div>
+  <div class="fold-group">
 
-  <div class="setting-group">
-    <div class="label">必須経験キーワード（カンマ区切り、空欄で不問）</div>
-    <textarea id="required-keywords" placeholder="例: コンサルタント, PM, ERP, DX"></textarea>
-  </div>
-
-  <div class="setting-group">
-    <div class="label">除外企業（職歴に含む場合はNG・カンマ区切り）</div>
-    <textarea id="exclude-companies" placeholder="例: アクセンチュア, ベイカレント"></textarea>
-    <div style="font-size:10px; color:#888; margin-top:3px;">過去・現職問わず職歴にこれらの企業名があればNG判定します</div>
-  </div>
-
-  <div class="setting-group">
-    <div class="label">除外キーワード（カンマ区切り、空欄で不問）</div>
-    <textarea id="exclude-keywords" placeholder="例: 販売員, アルバイト"></textarea>
-  </div>
-
-  <div class="setting-group">
-    <div class="label">自動追加時のタグ名（doda-X用・空欄でタグなし）</div>
-    <input type="text" id="auto-tag-name" placeholder="例: スカウト候補" style="width:100%;">
-    <div style="font-size:10px; color:#888; margin-top:3px;">doda-Xで自動リスト追加時にこのタグを付与します</div>
-  </div>
-
-  <!-- GAS設定 -->
-  <div class="gas-section">
-    <div class="gas-section-title">📊 Googleスプレッドシート連携</div>
-
-    <div class="gas-field">
-      <div class="gas-field-label">
-        担当者名
-        <span class="gas-badge">スプレッドシートの記録欄を決定</span>
-      </div>
-      <select id="gas-recruiter" style="width:100%;">
-        <option value="">-- 自分の名前を選択 --</option>
-        <option value="たけと">たけと</option>
-        <option value="ゆうき">ゆうき</option>
-        <option value="たいち">たいち</option>
-        <option value="れいしろう">れいしろう</option>
-        <option value="こうじ">こうじ</option>
-      </select>
-      <div id="gas-recruiter-note" style="font-size:10px; color:#666; margin-top:3px;"></div>
-    </div>
-
-    <div class="gas-field">
-      <div class="gas-field-label">
-        GASウェブアプリURL
-        <span class="gas-badge required">必須</span>
-      </div>
-      <input type="text" id="gas-url" placeholder="https://script.google.com/macros/s/..." style="width:100%;">
-      <div class="gas-features">
-        <div class="gas-features-title">このURLを設定すると有効になる機能：</div>
-        <div class="gas-feature-item">✅ スカウト送信 → 日付別シートに自動記録</div>
-        <div class="gas-feature-item">✅ スカウト送信 → スカウト管理DBにも記録</div>
-        <div class="gas-feature-item">✅ AI訂正ボタン → フィードバックシートに保存</div>
-        <div class="gas-feature-item">✅ ポジション要件をAI判定プロンプトに反映</div>
-      </div>
-    </div>
-
-    <div class="gas-field">
-      <div class="gas-field-label">
-        シークレットキー
-        <span class="gas-badge">GASと合わせる（デフォルト: snowwe2024）</span>
-      </div>
-      <input type="text" id="gas-secret" placeholder="snowwe2024" style="width:100%;">
-    </div>
-
-    <!-- 機能ON/OFFトグル -->
-    <div style="margin-top:10px; margin-bottom:4px;">
-      <div class="gas-field-label" style="margin-bottom:6px;">機能のON/OFF</div>
-      <div class="toggle-row">
-        <div class="toggle-text">
-          <div class="toggle-label">AI訂正フィードバック保存</div>
-          <div class="toggle-desc">訂正ボタン押下時にシートへ保存・次回AI判定に反映</div>
-        </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="toggle-feedback" checked>
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-    </div>
-
-    <button class="save-btn" id="gas-test-btn" style="margin-top:8px; width:100%; font-size:11px;">🔗 接続テスト</button>
-    <div id="gas-test-result" style="font-size:11px; margin-top:5px; padding:6px; background:#f5f4f0; border-radius:6px; display:none; word-break:break-all;"></div>
-
-    <details class="gas-advanced">
-      <summary>▸ 詳細設定（URLを複数使う場合のみ）</summary>
-      <div class="gas-advanced-content">
-        <div class="gas-advanced-field">
-          <div class="gas-field-label">
-            スカウト管理DB専用URL
-            <span class="gas-badge optional">省略可</span>
+    <details class="fold">
+      <summary>一次選定の基準</summary>
+      <div class="fold-body">
+        <div class="setting-group">
+          <span class="label">年齢（歳）</span>
+          <div class="range-row">
+            <input type="number" id="age-min" placeholder="下限（例: 28）" min="18" max="70" aria-label="年齢の下限">
+            <span class="range-sep">〜</span>
+            <input type="number" id="age-max" placeholder="上限（例: 50）" min="18" max="70" aria-label="年齢の上限">
           </div>
-          <div style="font-size:10px; color:#888; margin-bottom:3px;">上記URLと別のGASを使う場合のみ入力。通常は空欄でOK。</div>
-          <input type="text" id="gas-db-url" placeholder="（空欄 = 上のURLと同じ）" style="width:100%;">
         </div>
-        <div class="gas-advanced-field">
-          <div class="gas-field-label">
-            ポジション管理専用URL
-            <span class="gas-badge optional">省略可</span>
+
+        <div class="setting-group">
+          <span class="label">年齢別の最低年収（万円）</span>
+          <table class="income-table">
+            <tr><td>20代</td><td><input type="number" id="income-20s" placeholder="400" min="0" max="5000" aria-label="20代の最低年収"></td></tr>
+            <tr><td>30〜35歳</td><td><input type="number" id="income-30to35" placeholder="550" min="0" max="5000" aria-label="30〜35歳の最低年収"></td></tr>
+            <tr><td>36〜39歳</td><td><input type="number" id="income-36to39" placeholder="650" min="0" max="5000" aria-label="36〜39歳の最低年収"></td></tr>
+            <tr><td>40〜42歳</td><td><input type="number" id="income-40to42" placeholder="800" min="0" max="5000" aria-label="40〜42歳の最低年収"></td></tr>
+            <tr><td>43〜45歳</td><td><input type="number" id="income-43to45" placeholder="1000" min="0" max="5000" aria-label="43〜45歳の最低年収"></td></tr>
+          </table>
+          <p class="hint">空欄なら決まった値を使います。46歳以上は財務・経理の職歴がある場合だけ「要確認」になります。</p>
+        </div>
+
+        <div class="setting-group">
+          <span class="label">社格（複数選べます）</span>
+          <div class="checkbox-group" id="company-tier-group">
+            <label class="checkbox-item" data-value="上場企業"><input type="checkbox" value="上場企業">上場企業</label>
+            <label class="checkbox-item" data-value="大手企業"><input type="checkbox" value="大手企業">大手企業</label>
+            <label class="checkbox-item" data-value="外資系"><input type="checkbox" value="外資系">外資系</label>
+            <label class="checkbox-item" data-value="コンサルファーム"><input type="checkbox" value="コンサルファーム">コンサルファーム</label>
+            <label class="checkbox-item" data-value="メガベンチャー"><input type="checkbox" value="メガベンチャー">メガベンチャー</label>
+            <label class="checkbox-item" data-value="不問"><input type="checkbox" value="不問">不問</label>
           </div>
-          <div style="font-size:10px; color:#888; margin-bottom:3px;">上記URLと別のGASを使う場合のみ入力。通常は空欄でOK。</div>
-          <input type="text" id="position-gas-url" placeholder="（空欄 = 上のURLと同じ）" style="width:100%;">
         </div>
+
+        <div class="setting-group">
+          <label class="label" for="education-req">学歴</label>
+          <select id="education-req">
+            <option value="不問">不問</option>
+            <option value="大卒以上">大卒以上</option>
+            <option value="大学院卒以上">大学院卒以上</option>
+            <option value="旧帝大・早慶以上">旧帝大・早慶以上</option>
+          </select>
+        </div>
+
+        <div class="setting-group">
+          <label class="label" for="min-tenure">最低在籍期間（年）</label>
+          <input type="number" id="min-tenure" placeholder="例: 2（空欄なら問わない）" min="0.5" max="10" step="0.5">
+          <p class="hint">これより短い在籍がはっきり分かる場合に NG にします。</p>
+        </div>
+
+        <div class="setting-group">
+          <label class="label" for="required-keywords">必須の経験（カンマ区切り）</label>
+          <textarea id="required-keywords" placeholder="例: コンサルタント, PM, ERP, DX"></textarea>
+        </div>
+
+        <div class="setting-group">
+          <label class="label" for="exclude-companies">除外する会社（カンマ区切り）</label>
+          <textarea id="exclude-companies" placeholder="例: アクセンチュア, ベイカレント"></textarea>
+          <p class="hint">過去・現職を問わず、職歴にあれば NG にします。</p>
+        </div>
+
+        <div class="setting-group">
+          <label class="label" for="exclude-keywords">除外キーワード（カンマ区切り）</label>
+          <textarea id="exclude-keywords" placeholder="例: 販売員, アルバイト"></textarea>
+        </div>
+
+        <div class="setting-group">
+          <label class="label" for="auto-tag-name">自動追加で付けるタグ（doda X）</label>
+          <input type="text" id="auto-tag-name" placeholder="例: スカウト候補（空欄ならタグなし）">
+        </div>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>送る前に、記録されるか確かめる</summary>
+      <div class="fold-body">
+        <p class="hint" style="margin:0 0 8px;">
+          送信する直前の画面で押すと、記録と同じ処理を最後まで動かして、このまま送れば記録されるかを先に調べます。
+          読み取るだけで、記録も送信もしません。記録されない場合は理由が出ます。
+        </p>
+        <button id="diagnose-btn" class="btn btn-block">送ったら記録されるか調べる</button>
+        <pre id="diagnose-result" class="result-panel" style="display:none;"></pre>
+        <button id="diagnose-copy-btn" class="text-btn" style="display:none; margin-top:4px;">結果をコピー</button>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>スプレッドシート連携</summary>
+      <div class="fold-body">
+        <div class="setting-group">
+          <label class="label" for="gas-url">GAS ウェブアプリの URL</label>
+          <input type="text" id="gas-url" placeholder="https://script.google.com/macros/s/..." class="mono">
+          <p class="hint">日別シートやスカウト管理 DB への記録、ポジション要件の読み込みに使います。</p>
+        </div>
+        <div class="setting-group">
+          <label class="label" for="gas-secret">シークレットキー</label>
+          <input type="text" id="gas-secret" placeholder="snowwe2024">
+          <p class="hint">GAS 側と同じ値にします（空欄なら snowwe2024）。</p>
+        </div>
+        <button class="btn btn-block" id="gas-test-btn" style="margin-top:12px;">接続を確かめる</button>
+        <div id="gas-test-result" class="result-panel" style="display:none;"></div>
+
+        <details class="fold quiet" style="margin-top:12px;">
+          <summary>URL を分けて使う場合</summary>
+          <div class="fold-body">
+            <div class="setting-group">
+              <label class="label" for="gas-db-url">スカウト管理 DB 用の URL</label>
+              <input type="text" id="gas-db-url" placeholder="空欄なら上の URL と同じ" class="mono">
+            </div>
+            <div class="setting-group">
+              <label class="label" for="position-gas-url">ポジション管理用の URL</label>
+              <input type="text" id="position-gas-url" placeholder="空欄なら上の URL と同じ" class="mono">
+            </div>
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>ポジション一覧の取得</summary>
+      <div class="fold-body">
+        <p class="hint" style="margin:0 0 8px;">
+          候補者管理システムからポジション一覧（求人 URL・職務内容・応募要件）を取ります。
+          <strong>設定は不要です。</strong>取れないときは、まず拡張機能を最新にしてください。
+        </p>
+        <label class="label" for="positions-api-token">アクセストークン</label>
+        <input type="password" id="positions-api-token" placeholder="空欄のままでOK" autocomplete="off">
+        <button class="btn btn-block" id="positions-api-test-btn" style="margin-top:8px;">ポジションを取れるか確かめる</button>
+        <div id="positions-api-test-result" class="result-panel" style="display:none;"></div>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>夜間自動実行</summary>
+      <div class="fold-body">
+        <div class="switch-row">
+          <span class="label" style="margin:0;">毎日決まった時刻に一覧を自動で回す</span>
+          <input type="checkbox" id="auto-run-enabled" aria-label="夜間自動実行を有効にする">
+        </div>
+        <div class="auto-run-row">
+          毎日
+          <input class="input-sm" type="number" id="auto-run-hour" min="0" max="23" value="2" aria-label="時">時
+          <input class="input-sm" type="number" id="auto-run-minute" min="0" max="59" value="0" aria-label="分">分
+        </div>
+        <div class="auto-run-row" style="margin-top:6px;">
+          1URLあたり最大
+          <input class="input-sm" type="number" id="auto-run-max-pages" min="1" max="20" value="2" aria-label="最大ページ数">ページ ・ 並列数
+          <input class="input-sm" type="number" id="auto-run-concurrency" min="1" max="3" value="1" aria-label="並列数">
+        </div>
+        <label class="label" for="auto-run-urls" style="margin-top:10px;">回す一覧の URL（1行に1件）</label>
+        <textarea id="auto-run-urls" rows="4" class="mono" placeholder="https://ats.hrtech.rikunabi.com/client/scouting/scoutroom/.../searchandrecommend&#10;https://x.doda.jp/..."></textarea>
+        <button id="auto-run-test-btn" class="btn btn-block" style="margin-top:8px;">今すぐ試しに動かす</button>
+        <div id="auto-run-test-status" class="hint" style="display:none;"></div>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>チーム設定コード</summary>
+      <div class="fold-body">
+        <p class="hint" style="margin:0 0 8px;">
+          管理者：GAS の URL とシークレットをコードにして共有します。<br>
+          メンバー：コードを貼り付けて「適用」すると URL が入ります（APIキーは含まれません）。
+        </p>
+        <textarea class="mono" id="setup-code-input" placeholder="コードを貼り付け、または「生成」で作成"></textarea>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn grow" id="apply-setup-code-btn">コードを適用</button>
+          <button class="btn grow" id="generate-setup-code-btn">コードを生成</button>
+        </div>
+        <div class="hint" id="setup-code-msg" style="display:none;"></div>
       </div>
     </details>
   </div>
 
-  <!-- 候補者管理システム（ポジションマスタ）のアクセストークン -->
-  <div style="margin-top:14px; padding-top:12px; border-top:0.5px solid #e0ddd6;">
-    <div class="label">📋 ポジションAPI</div>
-    <div style="font-size:10px; color:#888; margin:3px 0 4px;">
-      候補者管理システムからポジション一覧（求人URL・職務内容・応募要件）を取得します。<br>
-      <strong>設定は不要です</strong>（トークン欄は空欄のままにしてください）。動作確認だけ下のボタンで行えます。<br>
-      取得できない場合は、まず update を実行して拡張機能を最新にしてください。
-    </div>
-    <input type="password" id="positions-api-token" placeholder="（空欄のままでOK）" style="width:100%;">
-    <button class="settings-save-btn" id="positions-api-test-btn" style="width:100%; margin-top:6px;">🔌 ポジション取得テスト</button>
-    <div id="positions-api-test-result" style="font-size:11px; margin-top:6px; padding:8px; background:#f5f4f0; border-radius:6px; display:none; word-break:break-all;"></div>
+  <div class="save-bar">
+    <button class="settings-save-btn" id="settings-save-btn">設定を保存</button>
+    <div class="settings-saved" id="settings-saved" role="status">保存しました</div>
   </div>
-
-  <!-- チーム設定コード -->
-  <div class="setup-code-section">
-    <div class="setup-code-title">🔗 チーム設定コード</div>
-    <div class="setup-code-desc">
-      管理者：GAS URLとシークレットをコード化してSlackで共有<br>
-      メンバー：コードを貼り付けて「適用」→ URLが自動入力される<br>
-      ※ APIキーは個人のものなので含まれません
-    </div>
-    <textarea class="setup-code-box" id="setup-code-input" placeholder="コードをここに貼り付け、または「生成」で作成..."></textarea>
-    <div class="setup-code-btn-row">
-      <button class="save-btn" id="apply-setup-code-btn" style="flex:1; font-size:11px;">📥 コードを適用</button>
-      <button class="save-btn" id="generate-setup-code-btn" style="flex:1; font-size:11px;">📤 コードを生成</button>
-    </div>
-    <div class="setup-code-msg" id="setup-code-msg"></div>
-  </div>
-
-  <!-- 夜間自動実行設定 -->
-  <div style="margin-top:14px; padding-top:12px; border-top:0.5px solid #e0ddd6;">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-      <div class="label" style="margin:0;">🌙 夜間自動実行</div>
-      <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
-        <input type="checkbox" id="auto-run-enabled"> 有効
-      </label>
-    </div>
-    <div style="display:flex; align-items:center; gap:5px; margin-bottom:8px; font-size:12px; flex-wrap:wrap;">
-      毎日
-      <input type="number" id="auto-run-hour" min="0" max="23" value="2" style="width:42px; padding:4px 6px;">
-      時
-      <input type="number" id="auto-run-minute" min="0" max="59" value="0" style="width:42px; padding:4px 6px;">
-      分に実行 &nbsp;|&nbsp; 1URLあたり最大
-      <input type="number" id="auto-run-max-pages" min="1" max="20" value="2" style="width:42px; padding:4px 6px;">
-      ページ &nbsp;|&nbsp; 並列数
-      <input type="number" id="auto-run-concurrency" min="1" max="3" value="1" style="width:36px; padding:4px 6px;">
-    </div>
-    <div class="label">処理するURL（1行1件）</div>
-    <textarea id="auto-run-urls" rows="5" style="width:100%; padding:6px 8px; border:0.5px solid #d3d1c7; border-radius:6px; font-size:11px; resize:vertical; font-family:monospace; margin-top:3px;" placeholder="https://ats.hrtech.rikunabi.com/client/scouting/scoutroom/.../searchandrecommend&#10;https://x.doda.jp/...&#10;https://ambi.jp/..."></textarea>
-    <button id="auto-run-test-btn" style="margin-top:8px; width:100%; padding:7px; background:#f0efe9; border:0.5px solid #d3d1c7; border-radius:7px; font-size:12px; cursor:pointer; font-weight:600;">▶ 今すぐテスト実行</button>
-    <div id="auto-run-test-status" style="font-size:11px; margin-top:5px; color:#555; display:none;"></div>
-  </div>
-
-  <button class="settings-save-btn" id="settings-save-btn">設定を保存</button>
-  <div class="settings-saved" id="settings-saved">✅ 保存しました</div>
-
-  <div style="margin-top:14px; border-top:0.5px solid #e0ddd6; padding-top:12px;">
-    <div class="label">APIキー接続テスト</div>
-    <button class="settings-save-btn" id="api-test-btn" style="width:100%; margin-top:6px;">🔌 接続テスト</button>
-    <div id="api-test-result" style="font-size:11px; margin-top:6px; padding:8px; background:#f5f4f0; border-radius:6px; display:none; word-break:break-all;"></div>
-  </div>
-</div>
+</section>
 
 <script src="firm-exclusion.js"></script>
 <script src="staff-from-account.js"></script>

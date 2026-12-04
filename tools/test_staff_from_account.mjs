@@ -42,11 +42,16 @@ test('名前が合っていれば何もしない。決められないアカウ�
   assert.equal(recruiterFixFor('taichi.example@snow-we.jp', { recruiter: 'たいち' }, '').recruiterName, 'たいち');
 });
 
-test('決める名前は popup の担当者名の選択肢にあるものだけ', () => {
+// 担当者名の選択肢は popup.js が STAFF_BY_ACCOUNT_NAME から作る（名前を足す場所を1か所にするため）。
+// そのためには popup.html が staff-from-account.js を popup.js より先に読み込んでいる必要がある
+test('popup の担当者名の選択肢は STAFF_BY_ACCOUNT_NAME から作る', () => {
   const html = readFileSync(new URL('../popup.html', import.meta.url), 'utf8');
-  const sel = html.slice(html.indexOf('id="gas-recruiter"'), html.indexOf('</select>', html.indexOf('id="gas-recruiter"')));
-  const options = [...sel.matchAll(/<option value="([^"]+)">/g)].map(m => m[1]);
-  for (const name of new Set(Object.values(STAFF_BY_ACCOUNT_NAME))) assert.ok(options.includes(name), name);
+  const staffAt = html.indexOf('<script src="staff-from-account.js">');
+  const popupAt = html.indexOf('<script src="popup.js">');
+  assert.ok(staffAt >= 0 && popupAt > staffAt, 'staff-from-account.js を popup.js より先に読み込む');
+  const js = readFileSync(new URL('../popup.js', import.meta.url), 'utf8');
+  assert.ok(/function fillRecruiterOptions[\s\S]*?STAFF_BY_ACCOUNT_NAME/.test(js));
+  assert.ok(js.includes('fillRecruiterOptions();'));
 });
 
 test('background.js が staff-from-account.js を読み込んでいる', () => {
