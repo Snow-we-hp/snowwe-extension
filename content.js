@@ -1340,7 +1340,10 @@ function reportMissingCompany(info) {
   } catch (_) {}
 }
 
-const DODAX_NAME_IN_COMPANY = /^[一-龯々]{1,5}[ 　][^\s　]{1,20}(?:株式会社|合同会社|有限会社|ホールディングス|銀行|証券|保険|グループ)/;
+// 先頭の「漢字＋空白」を姓とみなすため、「株式会社 三井住友銀行」のように会社の種類の
+// 後に空白がある社名も、名前が連結されたものと見誤っていた（2026-12-03 に実データで1件）。
+// 会社・法人の種類で始まるものは除く
+const DODAX_NAME_IN_COMPANY = /^(?!(?:株式会社|合同会社|有限会社|合資会社|合名会社|[一-龯々]{0,4}法人)[ 　])[一-龯々]{1,5}[ 　][^\s　]{1,20}(?:株式会社|合同会社|有限会社|ホールディングス|銀行|証券|保険|グループ)/;
 let _reportedNameInCompanyAt = 0;
 function reportDodaxNameInCompany(company) {
   try {
