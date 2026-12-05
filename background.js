@@ -344,6 +344,26 @@ async function _pushApiUsageNow(stats) {
   });
 }
 
+// 相談タブ：Slack のボットと同じ頭脳に聞く。会社のアカウントのログインの鍵で送り、ボット側で会社の人か確かめる
+const BOT_CHAT_URL = 'https://snowwe-bot.snow-we.workers.dev/ext/chat';
+async function botChat({ messages, candidate }) {
+  const token = await getSupabaseAccessToken().catch(() => null);
+  if (!token) return { ok: false, error: '会社の Google アカウントでログインしてから使ってください' };
+  let res;
+  try {
+    res = await fetch(BOT_CHAT_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, candidate }),
+    });
+  } catch (e) {
+    return { ok: false, error: `ボットに届きませんでした（${e.message}）` };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: data.error || `ボットが答えられませんでした（${res.status}）` };
+  return { ok: true, text: data.text || '', costUsd: data.costUsd || 0 };
+}
+
 // 全社（ログインしている全員の拡張機能）の今日・今月の利用額。ログインしていなければ null
 async function getCompanyApiUsage() {
   const token = await getSupabaseAccessToken().catch(() => null);
@@ -1617,6 +1637,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'supabaseLogout') {
     supabaseLogout().then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'botChat') {
+    botChat(msg).then(sendResponse).catch(e => sendResponse({ ok: false, error: e.message || String(e) }));
     return true;
   }
   if (msg.type === 'getSupabaseAuthStatus') {
