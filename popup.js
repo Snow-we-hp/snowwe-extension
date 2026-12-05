@@ -755,37 +755,18 @@ async function runGenerate() {
     return;
   }
 
-  // 求人は、この候補者について「ポジション提案」で人が選んだときだけ使う。
-  // 隠れた選択欄（#position-select）の値は使わない（getPositionForGenerate の説明を参照）
-  const positionName = await getPositionForGenerate();
-  let positionDescription = '';
-  if (positionName) {
-    try {
-      const r2 = await chrome.storage.local.get(['gasSettings']);
-      const gas2 = r2.gasSettings || {};
-      const posUrl = gas2.positionUrl || gas2.url || gas2.dbUrl;
-      if (posUrl) {
-        const posRes = await fetch(posUrl, {
-          method: 'POST',
-          body: JSON.stringify({ secret: gas2.secret || 'snowwe2024', action: 'getPositionRequirements', position: positionName }),
-        });
-        if (posRes.ok) {
-          const posData = await posRes.json();
-          positionDescription = posData.requirements || '';
-        }
-      }
-    } catch (_) {}
-  }
-
+  // パーソナライズ文は、候補者の経歴だけから作る。求人（ポジション）は渡さない。
+  // 経歴をほめる1文は、どの求人で送るかに関係なく同じでよい。求人名は前後の
+  // 定型文（スカウト文面）に入る。以前は求人を渡しており、選んだ覚えのない求人
+  // （隠れた選択欄の先頭）が渡されて、AIが「3DCGアーティスト職に関連する実績が
+  // ないため作成できません」と断る事故が実機で起きた
   setStatus('generate', 'loading', `パーソナライズ文を生成中... (取得: ${(profileData.profileText || '').length}文字)`);
 
   try {
-    const result = await generatePersonalizedLine(apiKey, profileData.profileText, positionName, positionDescription);
+    const result = await generatePersonalizedLine(apiKey, profileData.profileText);
     $('result-text').textContent = result;
     $('result-section').style.display = 'block';
-    // どの求人で作ったのかを必ず見せる。見えないと、身に覚えのない求人で作られても気づけない
-    const usedFor = positionName ? `求人「${positionName}」向け` : '求人の指定なし（経歴だけから作成）';
-    setStatus('generate', 'success', `生成完了（${usedFor}） — コピーしてテンプレ冒頭に貼り付けてください`);
+    setStatus('generate', 'success', '生成完了（候補者の経歴から作成） — コピーしてテンプレ冒頭に貼り付けてください');
   } catch (e) {
     // 前の候補者で作った文が残っていると、それをコピーしてしまうので消す
     $('result-text').textContent = '';
@@ -796,21 +777,15 @@ async function runGenerate() {
   $('generate-btn').disabled = false;
 }
 
-async function generatePersonalizedLine(apiKey, profileText, positionName = '', positionDescription = '') {
+async function generatePersonalizedLine(apiKey, profileText) {
   apiKey = sanitizeApiKey(apiKey);
-
-  const positionSection = positionName ? `
-【応募ポジション】
-名称: ${positionName}
-${positionDescription ? `募集要件:\n${positionDescription.substring(0, 800)}` : ''}
-` : '';
 
   const prompt = `あなたはハイクラスコンサル転職エージェントのアシスタントです。
 
 以下の候補者プロフィールを読んで、スカウトメールに挿入するパーソナライズ文を1文で作成してください。
 
 【挿入位置】
-直前：「この度、貴方様のご経歴を拝見し、${splitPositionLabel(positionName).company ? splitPositionLabel(positionName).company + 'の' : ''}「${splitPositionLabel(positionName).position || '〇〇'}」のポジションに高い親和性を感じ、ご連絡いたしました。」
+直前：「この度、貴方様のご経歴を拝見し、「〇〇」のポジションに高い親和性を感じ、ご連絡いたしました。」（〇〇には求人名が入る。この文では求人に触れず、候補者の経歴だけを書くこと）
 直後：「当方の経験上、面接次第ではありますが、かなり高い確度で本ポジションにてオファーが出ると感じます。」
 
 【最優先】プロフィールに数値で語れる実績（売上・予算達成率・前年比・受賞歴・マネジメント人数・取扱件数・登壇実績等）が書かれている場合は、必ずそれを具体的に盛り込むこと。抽象的な形容（「豊富な経験」「幅広く活躍」等）だけで済ませず、数字や固有の実績を優先する。数値の記載が無い場合のみ、職種・役割の具体性で補う。
@@ -841,9 +816,7 @@ ${positionDescription ? `募集要件:\n${positionDescription.substring(0, 800)}
 - 出力は1文のみ。それ以外は何も書かないこと
 
 【作れないとき】
-次のどちらかに当てはまるときだけは、パーソナライズ文を作らず、「${PERSONALIZE_SKIP_MARK}」で始めて、その後に理由を1文で書くこと（この場合だけは上のルールに従わなくてよい）。
-- プロフィールに職歴・経験の情報がほとんど無く、経歴を作り話しないと書けない
-- 応募ポジションと候補者の経歴がまったく関係しない（例: 営業職の経歴の人に3DCGアーティストの求人）
+プロフィールに職歴・経験の情報がほとんど無く、経歴を作り話しないと書けないときだけは、パーソナライズ文を作らず、「${PERSONALIZE_SKIP_MARK}」で始めて、その後に理由を1文で書くこと（この場合だけは上のルールに従わなくてよい）。
 経歴を作り話したり、断りの文やお詫びをパーソナライズ文の形で書いたりしてはいけない。
 
 【候補者プロフィール】
@@ -866,7 +839,7 @@ ${profileText}`;
   // （personalize-guard.js）。実機で、断りの文がそのまま結果欄に入っていた
   const checked = checkPersonalizedLine(cleaned);
   if (!checked.ok) {
-    const err = new Error(describePersonalizeSkip(checked.reason, positionName));
+    const err = new Error(describePersonalizeSkip(checked.reason));
     err.personalizeSkipped = true;
     throw err;
   }
@@ -1274,8 +1247,8 @@ function renderSuggestion(result) {
     container.appendChild(card);
 
     // 提案されたポジションのスカウト文面を、その場で作ってコピーする。
-    // パーソナライズ文は毎回生成し直す（生成プロンプトにポジション名が入るため、
-    // 別のポジションで作った文をそのまま使い回すと噛み合わないことがある）
+    // パーソナライズ文は経歴だけから作るので求人に関係しないが、いま開いている
+    // 候補者の文であることを確実にするため、毎回作り直す
     const tmplBtn = card.querySelector('.scout-template-btn');
     tmplBtn.addEventListener('click', async () => {
       await applySelectedPosition(s.position, { forGenerate: true });
