@@ -292,7 +292,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const mv = chrome.runtime.getManifest();
     const vEl = document.querySelector('.header-text .sub');
-    if (vEl && mv.version) vEl.textContent = `Snow-we.Inc — v${mv.version}`;
+    if (vEl && mv.version) vEl.textContent = `v${mv.version}`;
   } catch (_) {}
 
   const result = await chrome.storage.local.get(['apiKey', 'currentPosition']).catch(() => ({}));
