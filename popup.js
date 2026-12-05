@@ -555,7 +555,7 @@ $('copy-btn').addEventListener('click', () => {
 $('copy-template-btn').addEventListener('click', async () => {
   const btn = $('copy-template-btn');
   const personalized = $('result-text').textContent.trim();
-  const positionName = $('position-select').value;
+  const positionName = await getPositionForGenerate();
 
   btn.disabled = true;
   btn.textContent = '文面を作成中...';
@@ -755,8 +755,9 @@ async function runGenerate() {
     return;
   }
 
-  // 選択中のポジション情報を取得
-  const positionName = $('position-select').value || '';
+  // 求人は、この候補者について「ポジション提案」で人が選んだときだけ使う。
+  // 隠れた選択欄（#position-select）の値は使わない（getPositionForGenerate の説明を参照）
+  const positionName = await getPositionForGenerate();
   let positionDescription = '';
   if (positionName) {
     try {
@@ -782,7 +783,9 @@ async function runGenerate() {
     const result = await generatePersonalizedLine(apiKey, profileData.profileText, positionName, positionDescription);
     $('result-text').textContent = result;
     $('result-section').style.display = 'block';
-    setStatus('generate', 'success', '生成完了 — コピーしてテンプレ冒頭に貼り付けてください');
+    // どの求人で作ったのかを必ず見せる。見えないと、身に覚えのない求人で作られても気づけない
+    const usedFor = positionName ? `求人「${positionName}」向け` : '求人の指定なし（経歴だけから作成）';
+    setStatus('generate', 'success', `生成完了（${usedFor}） — コピーしてテンプレ冒頭に貼り付けてください`);
   } catch (e) {
     // 前の候補者で作った文が残っていると、それをコピーしてしまうので消す
     $('result-text').textContent = '';
@@ -1275,7 +1278,7 @@ function renderSuggestion(result) {
     // 別のポジションで作った文をそのまま使い回すと噛み合わないことがある）
     const tmplBtn = card.querySelector('.scout-template-btn');
     tmplBtn.addEventListener('click', async () => {
-      applySelectedPosition(s.position);
+      await applySelectedPosition(s.position, { forGenerate: true });
       tmplBtn.disabled = true;
       tmplBtn.textContent = 'パーソナライズ文を生成中...';
       try {
@@ -1298,8 +1301,8 @@ function renderSuggestion(result) {
       }, 3000);
     });
 
-    card.querySelector('.use-position-btn').addEventListener('click', () => {
-      applySelectedPosition(s.position);
+    card.querySelector('.use-position-btn').addEventListener('click', async () => {
+      await applySelectedPosition(s.position, { forGenerate: true });
       document.querySelectorAll('.tab-btn')[0].click();
       const existing = $('result-text').textContent.trim();
       if (!existing) runGenerate();
@@ -1341,13 +1344,48 @@ function renderSuggestDiagnostics(container) {
   container.appendChild(el);
 }
 
+// 文生成に使う求人。
+//
+// 以前は隠れた選択欄（#position-select、display:none で画面に出ていない）の値を
+// そのまま使っていた。この欄は誰も操作できないのに、何も選んでいなければブラウザが
+// 「一覧の先頭の求人」を選択中として返し、昔のポジション提案で選ばれた求人も
+// 残り続ける。実機で、求人を選んでいないのに「3DCGアーティスト」向けとして生成され、
+// AIが「3DCGアーティスト職に関連する実績の記載がないため作成できません」と返していた。
+//
+// いまは「ポジション提案」タブで人がボタン（このポジションで生成／スカウト文面をコピー）を
+// 押したときだけ覚え、しかもそのときと同じ候補者の画面（同じURL）にいる間だけ使う。
+// 別の候補者に移ったら求人の指定なしで作る
+let _positionForGenerate = null; // { name, url }
+
+async function currentTabUrl() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return (tab && tab.url) || '';
+  } catch (_) { return ''; }
+}
+
+async function rememberPositionForGenerate(name) {
+  _positionForGenerate = name ? { name, url: await currentTabUrl() } : null;
+}
+
+async function getPositionForGenerate() {
+  if (!_positionForGenerate) return '';
+  const url = await currentTabUrl();
+  if (_positionForGenerate.url && url && _positionForGenerate.url !== url) {
+    _positionForGenerate = null; // 別の候補者に移った
+    return '';
+  }
+  return _positionForGenerate.name;
+}
+
 // 提案されたポジションを選択状態にする。
 // selectへの代入ではchangeイベントが発火しないため、ドロップダウン用に登録した
 // 保存処理が走らず、currentPosition（ページ側のインジケーターや記録が見ている値）
 // が更新されないままになっていた。一覧に無いポジション名を代入すると選択が
 // 空になってしまう点もここで吸収する
-function applySelectedPosition(name) {
+async function applySelectedPosition(name, { forGenerate = false } = {}) {
   if (!name) return;
+  if (forGenerate) await rememberPositionForGenerate(name);
   const sel = $('position-select');
   if (!Array.from(sel.options).some(o => o.value === name)) {
     sel.appendChild(new Option(name, name));
