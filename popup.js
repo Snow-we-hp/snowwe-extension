@@ -138,7 +138,14 @@ function renderHeaderUsage(res) {
   chip.classList.toggle('over', worst >= 1);
   chip.classList.toggle('near', worst >= 0.8 && worst < 1);
   const limits = [b.dailyUSD > 0 ? `1日の上限 $${b.dailyUSD}` : '', b.monthlyUSD > 0 ? `1か月の上限 $${b.monthlyUSD}` : ''].filter(Boolean).join('・');
-  chip.title = `AIの利用額（このPC） 今日 $${today.toFixed(2)}／今月 $${month.toFixed(2)}\n${limits || '上限なし'}`;
+  const co = res.company;
+  chip.classList.toggle('has-co', !!co);
+  if (co) {
+    $('usage-co-today').textContent = `$${co.todayUSD.toFixed(2)}`;
+    $('usage-co-month').textContent = `$${co.monthUSD.toFixed(2)}`;
+  }
+  chip.title = `AIの利用額　自分（このPC）今日 $${today.toFixed(2)}／今月 $${month.toFixed(2)}\n${limits || '上限なし'}`
+    + (co ? `\n全社（拡張機能を使っている${co.members}人分）今日 $${co.todayUSD.toFixed(2)}／今月 $${co.monthUSD.toFixed(2)}` : '');
   chip.hidden = false;
 }
 

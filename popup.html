@@ -72,7 +72,10 @@
       background: var(--bg); line-height: 1.35; transition: background .15s, border-color .15s;
     }
     .usage-chip:hover { background: var(--surface); }
-    .usage-row { display: flex; align-items: baseline; gap: 6px; }
+    .usage-grid { display: grid; grid-template-columns: auto auto auto; column-gap: 8px; align-items: baseline; text-align: right; }
+    .usage-head { font-size: 10px; color: var(--text-3); line-height: 1.2; }
+    .usage-chip:not(.has-co) .usage-co { display: none; }
+    .usage-co.usage-val { color: var(--text-2); font-weight: 500; }
     .usage-label { font-size: 11px; color: var(--text-3); }
     .usage-val { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
     .usage-chip.near { border-color: var(--warn-line); background: var(--warn-bg); }
@@ -465,8 +468,11 @@
   </div>
   <!-- AI の利用額（今日・今月）。押すと設定タブの上限の欄へ -->
   <button type="button" class="usage-chip" id="header-usage" hidden aria-label="AIの利用額。押すと設定を開きます">
-    <span class="usage-row"><span class="usage-label">今日</span><span class="usage-val" id="usage-today">$0.00</span></span>
-    <span class="usage-row"><span class="usage-label">今月</span><span class="usage-val" id="usage-month">$0.00</span></span>
+    <span class="usage-grid">
+      <span></span><span class="usage-head">自分</span><span class="usage-head usage-co">全社</span>
+      <span class="usage-label">今日</span><span class="usage-val" id="usage-today">$0.00</span><span class="usage-val usage-co" id="usage-co-today">—</span>
+      <span class="usage-label">今月</span><span class="usage-val" id="usage-month">$0.00</span><span class="usage-val usage-co" id="usage-co-month">—</span>
+    </span>
   </button>
 </header>
 

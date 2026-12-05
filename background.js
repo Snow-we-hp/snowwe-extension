@@ -308,7 +308,55 @@ async function recordApiCostInBackground(model, usage) {
     if (new Date(d).getTime() < cutoff) delete stats.byDate[d];
   }
   await chrome.storage.local.set({ apiCostStats: stats });
+  pushApiUsage(stats).catch(() => {});
   return stats;
+}
+
+// このPCの今月の日別利用額を Supabase（extension_api_usage）へ上書きで送る。全社の合計を出すため。
+// ログインしていないときは送らない（会社のアカウントの人だけが書ける）
+let _apiUsagePushTimer = null;
+async function pushApiUsage(stats) {
+  // AI を続けて使ったときに毎回送らないよう、10秒まとめる
+  if (_apiUsagePushTimer) clearTimeout(_apiUsagePushTimer);
+  _apiUsagePushTimer = setTimeout(() => { _apiUsagePushTimer = null; _pushApiUsageNow(stats).catch(() => {}); }, 10000);
+}
+
+async function _pushApiUsageNow(stats) {
+  const token = await getSupabaseAccessToken().catch(() => null);
+  if (!token) return;
+  const st = await chrome.storage.local.get([SUPABASE_AUTH_STORAGE, 'gasSettings', 'recruiterName', 'apiCostStats']);
+  const s = stats || st.apiCostStats;
+  const month = new Date().toISOString().slice(0, 7);
+  const email = st[SUPABASE_AUTH_STORAGE] && st[SUPABASE_AUTH_STORAGE].email;
+  const recruiter = (st.gasSettings && st.gasSettings.recruiter) || st.recruiterName || null;
+  const installId = await getInstallId();
+  const rows = Object.entries((s && s.byDate) || {})
+    .filter(([d, v]) => d.startsWith(month) && v > 0)
+    .map(([day, usd]) => ({ install_id: installId, day, usd: Math.round(usd * 1e6) / 1e6, recruiter_name: recruiter, auth_email: email, updated_at: new Date().toISOString() }));
+  if (!rows.length) return;
+  await fetch(`${SUPABASE_URL}/rest/v1/extension_api_usage?on_conflict=install_id,day`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify(rows),
+  });
+}
+
+// 全社（ログインしている全員の拡張機能）の今日・今月の利用額。ログインしていなければ null
+async function getCompanyApiUsage() {
+  const token = await getSupabaseAccessToken().catch(() => null);
+  if (!token) return null;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/company_api_usage`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_today: new Date().toISOString().slice(0, 10) }),
+  });
+  if (!res.ok) return null;
+  const row = (await res.json())[0];
+  if (!row) return null;
+  return { todayUSD: Number(row.today_usd) || 0, monthUSD: Number(row.month_usd) || 0, members: Number(row.members) || 0 };
 }
 
 // ── API利用額の上限 ───────────────────────────────────────────────
@@ -1206,6 +1254,7 @@ async function sendHeartbeat(trigger) {
   try {
     await syncRecruiterFromAccount().catch(() => {});
     await syncSharedConfig().catch(() => {});
+    _pushApiUsageNow().catch(() => {});
     const store = await chrome.storage.local.get([
       'gasSettings', 'recruiterName', 'scoutHistory', 'supabaseScoutQueue', 'gasScoutQueue', SUPABASE_AUTH_STORAGE,
     ]);
@@ -1596,7 +1645,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg.type === 'getApiBudget') {
     Promise.all([getApiBudget(), chrome.storage.local.get(['apiCostStats'])])
-      .then(([budget, { apiCostStats }]) => sendResponse({ budget, ...apiSpendSummary(apiCostStats) }))
+      .then(async ([budget, { apiCostStats }]) => {
+        const company = await getCompanyApiUsage().catch(() => null);
+        sendResponse({ budget, ...apiSpendSummary(apiCostStats), company });
+      })
       .catch(e => sendResponse({ error: e.message }));
     return true;
   }
