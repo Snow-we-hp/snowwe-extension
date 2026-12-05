@@ -65,6 +65,8 @@
       font-size: 13px; font-weight: 700; letter-spacing: -.02em;
     }
     .header-text { flex: 1; min-width: 0; }
+    /* 右上に利用額と「?」が並ぶので、名前と版は1行に収め、入りきらない分は「…」にする */
+    .header-text .title, .header-text .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .header-text .title { font-size: 14px; font-weight: 600; line-height: 1.3; }
     .header-text .sub { font-size: 11px; color: var(--text-3); line-height: 1.3; }
 
