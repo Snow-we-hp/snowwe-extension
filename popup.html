@@ -85,6 +85,58 @@
     .usage-chip.over { border-color: var(--ng-line); background: var(--ng-bg); }
     .usage-chip.over .usage-val { color: var(--ng); }
 
+    .icon-btn {
+      flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text-2);
+      font-size: 13px; font-weight: 700; line-height: 1;
+    }
+    .icon-btn:hover { background: var(--surface); color: var(--accent); }
+
+    /* ── 新機能のお知らせ ───────────────────── */
+    .news-bar {
+      margin: 8px 16px 0; padding: 8px 10px; border-radius: var(--radius);
+      background: var(--accent-soft); border: 1px solid var(--accent-line);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .news-main { display: flex; align-items: baseline; gap: 8px; }
+    .news-tag {
+      flex-shrink: 0; font-size: 11px; font-weight: 600; color: #fff; background: var(--accent);
+      padding: 1px 8px; border-radius: 99px;
+    }
+    .news-title { font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.5; }
+    .news-actions { display: flex; gap: 12px; justify-content: flex-end; }
+    .news-actions .news-quiet { color: var(--text-2); }
+
+    /* ── シート（お知らせの詳細・使い方） ──────── */
+    .sheet {
+      position: fixed; inset: 0; z-index: 50; background: var(--bg);
+      display: flex; flex-direction: column;
+    }
+    .sheet-head {
+      display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .sheet-title { flex: 1; font-size: 14px; font-weight: 600; min-width: 0; }
+    .sheet-body { flex: 1; overflow-y: auto; padding: 16px; }
+    .sheet-body h3 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+    .sheet-body h3:first-child { margin-top: 0; }
+    .sheet-body p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+    .sheet-body ul, .sheet-body ol { padding-left: 20px; font-size: 13px; line-height: 1.7; }
+    .sheet-body li + li { margin-top: 4px; }
+    .sheet-body .sheet-meta { font-size: 11px; color: var(--text-3); margin-bottom: 8px; }
+    .sheet-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+    .guide-index { display: flex; flex-direction: column; gap: 8px; }
+    .guide-index button {
+      display: flex; justify-content: space-between; align-items: center; width: 100%;
+      padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--bg); font-size: 13px; font-weight: 500; text-align: left;
+    }
+    .guide-index button:hover { background: var(--surface); }
+    .guide-index .chev { color: var(--text-3); }
+    .news-list-item { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .news-list-item:last-child { border-bottom: none; }
+    .news-list-item .text-btn { padding-left: 0; }
+
     /* ── ログイン ───────────────────────────── */
     .login-bar {
       display: flex; align-items: center; gap: 8px;
@@ -518,6 +570,7 @@
       <span class="usage-label">今月</span><span class="usage-val" id="usage-month">$0.00</span><span class="usage-val usage-co" id="usage-co-month">—</span>
     </span>
   </button>
+  <button type="button" class="icon-btn" id="guide-btn" aria-label="使い方を開く" title="使い方">?</button>
 </header>
 
 <!-- 会社の Google アカウントでのログイン。承認待ちリスト・送信の記録をログインした鍵で読み書きする -->
@@ -533,6 +586,19 @@
   <strong>会社のGoogleアカウントでログインしてください</strong>
   この拡張機能は、ログインするまで使えません。上の「会社のGoogleでログイン」を押してください。<br>
   送ったスカウトの記録は消えずに残り、ログインするとまとめて送られます。
+</div>
+
+<!-- 新機能のお知らせ（whats-new.js）。「あとで」は今回だけ、「もう表示しない」は二度と出さない -->
+<div id="news-bar" class="news-bar" hidden role="status">
+  <div class="news-main">
+    <span class="news-tag">新機能</span>
+    <span class="news-title" id="news-title"></span>
+  </div>
+  <div class="news-actions">
+    <button type="button" class="text-btn" id="news-open">詳しく</button>
+    <button type="button" class="text-btn news-quiet" id="news-later">あとで</button>
+    <button type="button" class="text-btn news-quiet" id="news-dismiss">もう表示しない</button>
+  </div>
 </div>
 
 <div id="anomaly-banner" class="notice" style="display:none;" role="status">
@@ -648,12 +714,12 @@
   <div id="chat-log" class="chat-log">
     <div class="chat-intro">
       Slack の「Snow-we アシスタント」と同じしくみで答えます。Scout・スカウトの数字・ポジション・共有ドライブ・Slack を調べられます。<br>
-      「画面の候補者を読み込む」を押すと、いま開いている候補者を前提に答えます。<br>
+      媒体で候補者を開いていれば、その人を前提に答えます（読み込みは自動）。<br>
       <span class="caution">候補者の連絡先（メール・電話）は入力しないでください。</span>
     </div>
   </div>
 
-  <!-- よく聞くこと。押すとそのまま聞く（候補者を読み込んでいなければ先に読み込む） -->
+  <!-- よく聞くこと。押すとそのまま聞く -->
   <div class="chat-quick" id="chat-quick">
     <button type="button" class="chip-btn" data-q="この人に合うポジションを3つ、理由と一緒に教えて">合うポジション</button>
     <button type="button" class="chip-btn" data-q="この人に刺さりそうな訴求ポイントと、スカウト文の書き出しの案を教えて">刺さる訴求</button>
@@ -668,7 +734,6 @@
 
   <div class="chat-tools">
     <div class="row">
-      <button id="chat-load-candidate-btn" class="btn">画面の候補者を読み込む</button>
       <button id="chat-reset-btn" class="text-btn">会話をリセット</button>
     </div>
   </div>
@@ -905,6 +970,18 @@
 
 <script src="firm-exclusion.js"></script>
 <script src="personalize-guard.js"></script>
+<!-- お知らせの詳しい内容・使い方を出すシート -->
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <div class="sheet-head">
+    <button type="button" class="text-btn" id="sheet-back" hidden>← 戻る</button>
+    <div class="sheet-title" id="sheet-title"></div>
+    <button type="button" class="text-btn" id="sheet-close">閉じる</button>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</div>
+
+<script src="whats-new.js"></script>
+<script src="guide.js"></script>
 <script src="staff-from-account.js"></script>
 <script src="popup.js"></script>
 </body>
