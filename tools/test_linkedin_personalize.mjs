@@ -70,6 +70,12 @@ private note`);
   assert.doesNotMatch(t, /private note/);
 });
 
+test('件数つきの見出し「スキル (5件)」も見出しとして扱う（実機の表示）', () => {
+  const t = pickLinkedinProfileSections('Jingyi Yu\nプロジェクト (0)\nメッセージ (0)\n概要\nhello\n職歴\nAmazon\n教育\n東京大学\nスキル (5件)\nDistributed Systems');
+  assert.match(t, /【スキル】\nDistributed Systems/);
+  assert.doesNotMatch(t, /プロジェクト \(0\)/);
+});
+
 test('見出しが無いときは全体を返す（上限つき）', () => {
   assert.equal(pickLinkedinProfileSections('a\nb', 10), 'a\nb');
   assert.equal(pickLinkedinProfileSections('x'.repeat(50), 10).length, 10);

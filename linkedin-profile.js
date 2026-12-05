@@ -39,7 +39,7 @@ const LINKEDIN_DROP_HEADINGS = [
 ];
 
 function _normHeading(line) {
-  return String(line || '').replace(/[\s　]+/g, ' ').trim().replace(/\s*\(\d+\)$/, '').replace(/\s*（\d+）$/, '');
+  return String(line || '').replace(/[\s　]+/g, ' ').trim().replace(/\s*[(（]\s*\d+\s*件?\s*[)）]$/, '');
 }
 function _headingKind(line) {
   const h = _normHeading(line);
