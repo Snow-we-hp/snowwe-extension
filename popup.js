@@ -114,6 +114,7 @@ async function refreshBudgetUI() {
   const monthly = $('budget-monthly');
   if (daily && document.activeElement !== daily) daily.value = res.budget.dailyUSD;
   if (monthly && document.activeElement !== monthly) monthly.value = res.budget.monthlyUSD;
+  renderHeaderUsage(res);
   const el = $('budget-status');
   if (!el) return;
   const over = (used, limit) => limit > 0 && used >= limit;
@@ -123,6 +124,35 @@ async function refreshBudgetUI() {
     ? `⛔ 上限に達しています（本日 $${res.todayUSD.toFixed(2)} / 今月 $${res.monthUSD.toFixed(2)}）。上限を上げるまでAI機能は動きません`
     : `本日 $${res.todayUSD.toFixed(2)} / 今月 $${res.monthUSD.toFixed(2)}（0で無制限）`;
 }
+
+// 右上に、今日と今月の AI 利用額を出す。上限の8割を超えたら黄、上限に達したら赤
+function renderHeaderUsage(res) {
+  const chip = $('header-usage');
+  if (!chip || !res) return;
+  const today = Number(res.todayUSD) || 0, month = Number(res.monthUSD) || 0;
+  const b = res.budget || {};
+  const ratio = (used, limit) => (Number(limit) > 0 ? used / Number(limit) : 0);
+  const worst = Math.max(ratio(today, b.dailyUSD), ratio(month, b.monthlyUSD));
+  $('usage-today').textContent = `$${today.toFixed(2)}`;
+  $('usage-month').textContent = `$${month.toFixed(2)}`;
+  chip.classList.toggle('over', worst >= 1);
+  chip.classList.toggle('near', worst >= 0.8 && worst < 1);
+  const limits = [b.dailyUSD > 0 ? `1日の上限 $${b.dailyUSD}` : '', b.monthlyUSD > 0 ? `1か月の上限 $${b.monthlyUSD}` : ''].filter(Boolean).join('・');
+  chip.title = `AIの利用額（このPC） 今日 $${today.toFixed(2)}／今月 $${month.toFixed(2)}\n${limits || '上限なし'}`;
+  chip.hidden = false;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // 右上の利用額を押したら、設定タブの上限の欄へ
+  $('header-usage')?.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="settings"]')?.click();
+    $('budget-daily')?.scrollIntoView({ block: 'center' });
+  });
+  // AI を使うたびに利用額が増えるので、そのたびに出し直す
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.apiCostStats || changes.apiBudget)) refreshBudgetUI().catch(() => {});
+  });
+});
 
 document.addEventListener('DOMContentLoaded', () => {
   const btn = $('budget-save-btn');

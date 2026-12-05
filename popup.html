@@ -66,6 +66,20 @@
     .header-text .title { font-size: 14px; font-weight: 600; line-height: 1.3; }
     .header-text .sub { font-size: 11px; color: var(--text-3); line-height: 1.3; }
 
+    .usage-chip {
+      flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end;
+      padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      background: var(--bg); line-height: 1.35; transition: background .15s, border-color .15s;
+    }
+    .usage-chip:hover { background: var(--surface); }
+    .usage-row { display: flex; align-items: baseline; gap: 6px; }
+    .usage-label { font-size: 11px; color: var(--text-3); }
+    .usage-val { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+    .usage-chip.near { border-color: var(--warn-line); background: var(--warn-bg); }
+    .usage-chip.near .usage-val { color: var(--warn); }
+    .usage-chip.over { border-color: var(--ng-line); background: var(--ng-bg); }
+    .usage-chip.over .usage-val { color: var(--ng); }
+
     /* ── ログイン ───────────────────────────── */
     .login-bar {
       display: flex; align-items: center; gap: 8px;
@@ -449,6 +463,11 @@
     <div class="title">Snow-we スカウト</div>
     <div class="sub" id="app-version">Snow-we.Inc</div>
   </div>
+  <!-- AI の利用額（今日・今月）。押すと設定タブの上限の欄へ -->
+  <button type="button" class="usage-chip" id="header-usage" hidden aria-label="AIの利用額。押すと設定を開きます">
+    <span class="usage-row"><span class="usage-label">今日</span><span class="usage-val" id="usage-today">$0.00</span></span>
+    <span class="usage-row"><span class="usage-label">今月</span><span class="usage-val" id="usage-month">$0.00</span></span>
+  </button>
 </header>
 
 <!-- 会社の Google アカウントでのログイン。承認待ちリスト・送信の記録をログインした鍵で読み書きする -->
