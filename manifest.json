@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Snow-we スカウト パーソナライズ生成",
-  "version": "1.97.0",
+  "version": "1.98.0",
   "description": "候補者プロフィールからパーソナライズ文を1〜2文で自動生成します",
   "icons": {
     "16": "icons/icon16.png",
@@ -85,6 +85,7 @@
         "https://www.linkedin.com/talent/*"
       ],
       "js": [
+        "linkedin-profile.js",
         "content.js"
       ],
       "run_at": "document_idle"

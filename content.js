@@ -8430,6 +8430,15 @@ function extractProfile(maxChars) {
       text = detailPanel ? removeNonProfileSections(extractMainText(detailPanel, 5000)) : '';
     }
 
+  } else if (getPlatform() === 'linkedin') {
+    // LinkedIn Recruiter は「左に検索結果の一覧・右に開いた候補者」の2列。ページ全体を
+    // 読むと左の一覧（別の候補者）が先に来て、開いている候補者の職歴まで届かない。
+    // 実機で、Amazon の候補者を開いて生成したのに、AIに渡ったのは一覧の先頭の
+    // 別人（Senior Software Engineer）の行で、AIが「求人に関連する実績が無い」と
+    // 断る文がそのまま出ていた。右の詳細パネルの職歴・教育・スキルだけを読む
+    // （linkedin-profile.js）。見つからなければ空にして「候補者を開いて」と出す
+    return extractLinkedinProfileText(maxChars || PROFILE_MAX_CHARS_DEFAULT);
+
   } else {
     text = extractMainText(null, maxChars || PROFILE_MAX_CHARS_DEFAULT);
   }
@@ -8900,6 +8909,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           : _platformForDebugPanel === 'bizreach' ? findBizreachDetailPanel()
           : _platformForDebugPanel === 'green' ? findGreenDetailPanel()
           : _platformForDebugPanel === 'mynavi' ? findMynaviDetailPanel()
+          : _platformForDebugPanel === 'linkedin' ? findLinkedinProfileRoot()
           : findRDSDetailPanel();
         console.log('[Snow-we] extractProfile 結果:', profileText.length, '文字');
         console.log('[Snow-we] detailPanel:', panel ? `あり (${(panel.innerText||'').trim().length}文字)` : 'なし');
@@ -8919,7 +8929,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           && rdsPanel2Head.includes('スカウト履歴')
           && !panelHasProfileContent;
 
-        if (isRDS && (looksEmpty || panelIsScoutHistory)) {
+        if (getPlatform() === 'linkedin' && looksEmpty) {
+          sendResponse({
+            success: false,
+            needsCandidateSelection: true,
+            profileText: '',
+            error: '候補者のプロフィールが開かれていません'
+          });
+        } else if (isRDS && (looksEmpty || panelIsScoutHistory)) {
           const errMsg = panelIsScoutHistory
             ? 'レジュメタブを開いてから文生成してください（現在スカウト履歴タブが表示中）'
             : '候補者が選択されていません';
@@ -8988,7 +9005,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const info = {
         url: location.href,
         hostname: location.hostname,
-        detailPanelFound: !!findRDSDetailPanel(),
+        detailPanelFound: getPlatform() === 'linkedin' ? !!findLinkedinProfileRoot() : !!findRDSDetailPanel(),
         selectorHits: {
           'resume': document.querySelectorAll('[class*="resume"]').length,
           'career': document.querySelectorAll('[class*="career"]').length,
@@ -8996,6 +9013,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           'candidate': document.querySelectorAll('[class*="candidate"]').length,
           'detail': document.querySelectorAll('[class*="detail"]').length,
           'section': document.querySelectorAll('section').length,
+          ...(getPlatform() === 'linkedin' ? {
+            'LinkedIn職歴の一覧(.experience-card)': document.querySelectorAll('.experience-card').length,
+          } : {}),
         },
         headings: Array.from(document.querySelectorAll('h1,h2,h3,h4')).map(h => h.innerText?.trim()).filter(Boolean).slice(0, 20),
         previewText: extractProfile().substring(0, 200)

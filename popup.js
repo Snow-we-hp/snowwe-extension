@@ -672,7 +672,7 @@ async function getProfileSafe(tab, { fullProfile = false } = {}) {
   if (!isAlive) {
     // 動いていない → 再注入
     try {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['linkedin-profile.js', 'content.js'] });
       await new Promise(r => setTimeout(r, 1000));
     } catch (e) {
       throw new Error('このページでは動作できません。対応している媒体の候補者ページを開いてください。');
@@ -693,6 +693,8 @@ async function getProfileSafe(tab, { fullProfile = false } = {}) {
 const PROFILE_LIKELY_KEYWORDS = [
   '職務経歴', '職歴', 'スキル', '経験職種', '経験業種', '業務内容', '仕事内容',
   '学歴', '最終学歴', '資格', '自己PR', '語学', '転職理由', '希望条件', '希望職種', '希望年収',
+  // LinkedIn（linkedin-profile.js が見出しを【職歴】【教育】【スキル】の形で残す。英語UIも）
+  '教育', 'Experience', 'Education', 'Skills',
 ];
 function isLikelyProfileText(text) {
   const trimmed = (text || '').trim();
@@ -782,7 +784,10 @@ async function runGenerate() {
     $('result-section').style.display = 'block';
     setStatus('generate', 'success', '生成完了 — コピーしてテンプレ冒頭に貼り付けてください');
   } catch (e) {
-    setStatus('generate', 'error', `生成エラー: ${e.message}`);
+    // 前の候補者で作った文が残っていると、それをコピーしてしまうので消す
+    $('result-text').textContent = '';
+    $('result-section').style.display = 'none';
+    setStatus('generate', 'error', e.personalizeSkipped ? e.message : `生成エラー: ${e.message}`);
   }
 
   $('generate-btn').disabled = false;
@@ -832,6 +837,12 @@ ${positionDescription ? `募集要件:\n${positionDescription.substring(0, 800)}
 - 「※」「---」で始まる注記・免責・説明文は絶対に出力しないこと
 - 出力は1文のみ。それ以外は何も書かないこと
 
+【作れないとき】
+次のどちらかに当てはまるときだけは、パーソナライズ文を作らず、「${PERSONALIZE_SKIP_MARK}」で始めて、その後に理由を1文で書くこと（この場合だけは上のルールに従わなくてよい）。
+- プロフィールに職歴・経験の情報がほとんど無く、経歴を作り話しないと書けない
+- 応募ポジションと候補者の経歴がまったく関係しない（例: 営業職の経歴の人に3DCGアーティストの求人）
+経歴を作り話したり、断りの文やお詫びをパーソナライズ文の形で書いたりしてはいけない。
+
 【候補者プロフィール】
 ${profileText}`;
 
@@ -846,8 +857,17 @@ ${profileText}`;
   const cleaned = text
     .replace(/\s*---[\s\S]*$/, '')   // remove "---" separator and everything after
     .replace(/\s*※[\s\S]*$/, '')    // remove "※" footnote and everything after
-    .trim();
-  return cleaned.replace(/^「/, '').replace(/」$/, '');
+    .trim()
+    .replace(/^「/, '').replace(/」$/, '');
+  // AIが「作れません」と断ってきたら、その文をパーソナライズ文として返さない
+  // （personalize-guard.js）。実機で、断りの文がそのまま結果欄に入っていた
+  const checked = checkPersonalizedLine(cleaned);
+  if (!checked.ok) {
+    const err = new Error(describePersonalizeSkip(checked.reason, positionName));
+    err.personalizeSkipped = true;
+    throw err;
+  }
+  return checked.text;
 }
 
 // ============================================================
