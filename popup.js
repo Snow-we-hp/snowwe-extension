@@ -2546,6 +2546,7 @@ async function runChat(preset) {
   setStatus('chat', 'loading', '調べています…（Scout や資料を見るので、数十秒かかることがあります）');
 
   try {
+    await refreshChatCandidate().catch(() => null);
     const candidate = _chatCandidate ? {
       platform: _chatCandidate.platform || '',
       profileText: _chatCandidate.profileText.slice(0, 10000)
@@ -2584,20 +2585,14 @@ if ($('chat-send-btn')) {
   });
   $('chat-reset-btn').addEventListener('click', () => {
     _chatMessages = [];
-    _chatCandidate = null;
     renderChatCandidate();
     const log = $('chat-log');
     log.innerHTML = '<div class="msg-muted">会話をリセットしました。</div>';
     delete log.dataset.started;
     setStatus('chat', '', '');
   });
-  $('chat-load-candidate-btn').addEventListener('click', () => loadChatCandidate());
   document.querySelectorAll('#chat-quick .chip-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      if (!_chatCandidate) await loadChatCandidate();
-      if (!_chatCandidate) return; // 読み込めなかった（理由は状態の欄に出ている）
-      runChat(btn.dataset.q);
-    });
+    btn.addEventListener('click', () => runChat(btn.dataset.q));
   });
 }
 
@@ -2615,70 +2610,67 @@ function platformNameFromUrl(url) {
   return hit ? hit[1] : '';
 }
 
-async function loadChatCandidate() {
-  setStatus('chat', 'loading', '画面の候補者を読み込んでいます...');
+// 画面に開いている候補者を、相談を送るたびに自動で読み取る（ボタンを押さなくてよい）。
+// 同じ人なら前の結果を使い回し、別の人に変わったら読み直す。候補者の画面でなければ「候補者なし」で答える。
+// 「外す」を押した人は、画面の候補者が変わるまで添えない
+let _chatCandidateOff = null; // 外した候補者の経歴（同じ人のあいだは添えない）
+
+async function refreshChatCandidate() {
+  let tab, profileData;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const profileData = await getProfileSafe(tab);
-    if (!profileData || !profileData.success) {
-      throw new Error(profileData && profileData.needsCandidateSelection
-        ? '候補者カードをクリックして、プロフィールを表示してから押してください'
-        : 'プロフィールを取得できませんでした');
-    }
-    const profileText = profileData.profileText || '';
-    const check = isLikelyProfileText(profileText);
-    if (!check.ok) throw new Error(`プロフィールを正しく取得できていません（${check.reason}）`);
-
-    let matches = [];
-    try {
-      const res = await chrome.runtime.sendMessage({
-        type: 'matchPositions', profileText, limit: 12,
-      });
-      // 提案タブと同じく、在籍歴のあるファームの求人は出さない
-      if (res?.ok && res.positions?.length) {
-        matches = excludeFormerFirmPositions(res.positions, detectFormerFirms(profileText)).kept;
-      } else if (res?.error) console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', res.error);
-    } catch (e) {
-      console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', e.message);
-    }
-
-    _chatCandidate = { profileText, matches, platform: platformNameFromUrl(tab && tab.url), at: Date.now() };
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    profileData = await getProfileSafe(tab);
+  } catch (_) { profileData = null; }
+  const profileText = profileData && profileData.success ? (profileData.profileText || '') : '';
+  if (!profileText || !isLikelyProfileText(profileText).ok) {
+    _chatCandidate = null;
     renderChatCandidate();
-    setStatus('chat', 'success',
-      `候補者を読み込みました（${profileText.length}文字`
-      + (matches.length ? ` / 近いポジション${matches.length}件` : '、ポジション検索は失敗')
-      + '）');
-  } catch (e) {
-    setStatus('chat', 'error', e.message);
+    return null;
   }
+  if (_chatCandidateOff === profileText) { _chatCandidate = null; renderChatCandidate(); return null; }
+  _chatCandidateOff = null;
+  if (_chatCandidate && _chatCandidate.profileText === profileText) return _chatCandidate;
+
+  let matches = [];
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'matchPositions', profileText, limit: 12 });
+    // 提案タブと同じく、在籍歴のあるファームの求人は出さない
+    if (res?.ok && res.positions?.length) {
+      matches = excludeFormerFirmPositions(res.positions, detectFormerFirms(profileText)).kept;
+    } else if (res?.error) console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', res.error);
+  } catch (e) {
+    console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', e.message);
+  }
+  _chatCandidate = { profileText, matches, platform: platformNameFromUrl(tab && tab.url), at: Date.now() };
+  renderChatCandidate();
+  return _chatCandidate;
 }
 
 function renderChatCandidate() {
   const el = $('chat-candidate-status');
   if (!el) return;
-  if (!_chatCandidate) { el.textContent = ''; return; }
   el.innerHTML = '';
   const span = document.createElement('span');
-  span.textContent = `候補者を参照中（${_chatCandidate.profileText.length}文字`
-    + (_chatCandidate.matches.length ? ` / 近いポジション${_chatCandidate.matches.length}件` : '')
-    + '）';
+  if (!_chatCandidate) {
+    span.textContent = '画面に候補者が開かれていないので、候補者なしで答えます';
+    el.appendChild(span);
+    return;
+  }
+  span.textContent = `画面の候補者${_chatCandidate.platform ? `（${_chatCandidate.platform}）` : ''}を前提に答えます`;
   const clear = document.createElement('button');
   clear.textContent = '外す';
   clear.className = 'btn chat-clear-btn';
-  // 別の候補者を見ているのに前の人が残っていると、答えが静かにずれる。
-  // いつでも外せるようにしておく
-  clear.addEventListener('click', () => { _chatCandidate = null; renderChatCandidate(); });
+  // 候補者と関係ない質問のときに外せるように
+  clear.addEventListener('click', () => { _chatCandidateOff = _chatCandidate && _chatCandidate.profileText; _chatCandidate = null; renderChatCandidate(); });
   el.appendChild(span);
   el.appendChild(clear);
 }
 
-function renderKnowledgeStatus(k) {
-  const el = $('chat-knowledge-status');
-  if (!el || !k) return;
-  const when = k.fetchedAt ? new Date(k.fetchedAt).toLocaleString('ja-JP') : '';
-  el.textContent = `ナレッジ ${(k.items || []).length}件（取得: ${when}）`;
-}
 
+
+document.querySelectorAll('.tab-btn[data-tab="chat"]').forEach(btn => {
+  btn.addEventListener('click', () => { refreshChatCandidate().catch(() => {}); });
+});
 
 // ============================================================
 // 画面診断（設定タブ）
@@ -2803,3 +2795,161 @@ async function runDiagnose() {
 }
 
 if ($('diagnose-btn')) $('diagnose-btn').addEventListener('click', () => runDiagnose());
+
+
+// ============================================================
+// 新機能のお知らせ・使い方（whats-new.js・guide.js）
+// ============================================================
+//
+// 更新は自動で届くので、使う人は「何が変わったか」に気づけない。新しい版が届いたら上に1行出し、
+// 「詳しく」で何ができるようになったか・使い方を見せる。「あとで」は今回だけ閉じ、「もう表示しない」は二度と出さない。
+// 使い方は右上の「?」から、タブごとに見られる
+
+function versionNum(v) {
+  return String(v || '0').split('.').map(n => parseInt(n, 10) || 0).reduce((a, n) => a * 1000 + n, 0);
+}
+
+// この版までに入ったお知らせ（新しい順）
+function availableNews() {
+  if (typeof WHATS_NEW === 'undefined') return [];
+  const cur = versionNum(chrome.runtime.getManifest().version);
+  return WHATS_NEW.filter(n => versionNum(n.version) <= cur);
+}
+
+let _newsLaterThisTime = false;
+
+async function renderNewsBar() {
+  const bar = $('news-bar');
+  if (!bar) return;
+  const { whatsNewDismissed = [] } = await chrome.storage.local.get(['whatsNewDismissed']).catch(() => ({}));
+  const next = availableNews().find(n => !whatsNewDismissed.includes(n.id));
+  if (!next || _newsLaterThisTime) { bar.hidden = true; return; }
+  $('news-title').textContent = next.title;
+  bar.dataset.id = next.id;
+  bar.hidden = false;
+}
+
+async function dismissNews(id) {
+  const { whatsNewDismissed = [] } = await chrome.storage.local.get(['whatsNewDismissed']).catch(() => ({}));
+  if (!whatsNewDismissed.includes(id)) whatsNewDismissed.push(id);
+  await chrome.storage.local.set({ whatsNewDismissed });
+}
+
+// シート：開く・中身を入れる・閉じる。戻る先を1つだけ覚える
+let _sheetBack = null;
+function openSheet(title, build, back = null) {
+  const sheet = $('sheet');
+  $('sheet-title').textContent = title;
+  const body = $('sheet-body');
+  body.innerHTML = '';
+  build(body);
+  body.scrollTop = 0;
+  _sheetBack = back;
+  $('sheet-back').hidden = !back;
+  sheet.hidden = false;
+  $('sheet-close').focus();
+}
+function closeSheet() { $('sheet').hidden = true; _sheetBack = null; }
+
+function mkEl(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function list(tag, items) {
+  const ul = document.createElement(tag);
+  (items || []).forEach(t => ul.appendChild(mkEl('li', t)));
+  return ul;
+}
+
+function goTab(tab) {
+  closeSheet();
+  document.querySelector(`.tab-btn[data-tab="${tab}"]`)?.click();
+}
+
+function showNewsDetail(news, back = null) {
+  openSheet('新機能のお知らせ', body => {
+    body.appendChild(mkEl('div', `v${news.version}・${news.date}`, 'sheet-meta'));
+    body.appendChild(mkEl('h3', news.title));
+    body.appendChild(mkEl('p', news.summary));
+    if (news.points?.length) { body.appendChild(mkEl('h3', 'できるようになったこと')); body.appendChild(list('ul', news.points)); }
+    if (news.steps?.length) { body.appendChild(mkEl('h3', '使い方')); body.appendChild(list('ol', news.steps)); }
+    const actions = mkEl('div', null, 'sheet-actions');
+    if (news.tab) {
+      const go = mkEl('button', '使ってみる', 'primary-btn');
+      go.type = 'button';
+      go.addEventListener('click', () => goTab(news.tab));
+      actions.appendChild(go);
+    }
+    if (news.guide) {
+      const g = mkEl('button', '使い方をくわしく見る', 'btn btn-block');
+      g.type = 'button';
+      g.addEventListener('click', () => showGuide(news.guide, () => showNewsDetail(news, back)));
+      actions.appendChild(g);
+    }
+    body.appendChild(actions);
+  }, back);
+}
+
+function showGuideIndex() {
+  openSheet('使い方', body => {
+    const idx = mkEl('div', null, 'guide-index');
+    (typeof GUIDE !== 'undefined' ? GUIDE : []).forEach(g => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.appendChild(mkEl('span', g.title));
+      b.appendChild(mkEl('span', '›', 'chev'));
+      b.addEventListener('click', () => showGuide(g.id, showGuideIndex));
+      idx.appendChild(b);
+    });
+    body.appendChild(idx);
+    const news = availableNews();
+    if (news.length) {
+      body.appendChild(mkEl('h3', 'これまでのお知らせ'));
+      news.forEach(n => {
+        const item = mkEl('div', null, 'news-list-item');
+        const b = mkEl('button', n.title, 'text-btn');
+        b.type = 'button';
+        b.addEventListener('click', () => showNewsDetail(n, showGuideIndex));
+        item.appendChild(b);
+        item.appendChild(mkEl('div', `v${n.version}・${n.date}`, 'sheet-meta'));
+        body.appendChild(item);
+      });
+    }
+  });
+}
+
+function showGuide(id, back = showGuideIndex) {
+  const g = (typeof GUIDE !== 'undefined' ? GUIDE : []).find(x => x.id === id);
+  if (!g) return showGuideIndex();
+  openSheet(`使い方：${g.title}`, body => {
+    body.appendChild(mkEl('h3', 'できること'));
+    body.appendChild(list('ul', g.what));
+    body.appendChild(mkEl('h3', '使い方'));
+    body.appendChild(list('ol', g.steps));
+    if (g.trouble?.length) { body.appendChild(mkEl('h3', 'うまくいかないとき')); body.appendChild(list('ul', g.trouble)); }
+    const tabs = ['generate', 'suggest', 'screening', 'chat', 'settings'];
+    if (tabs.includes(g.id)) {
+      const actions = mkEl('div', null, 'sheet-actions');
+      const go = mkEl('button', `「${g.title}」タブを開く`, 'btn btn-block');
+      go.type = 'button';
+      go.addEventListener('click', () => goTab(g.id));
+      actions.appendChild(go);
+      body.appendChild(actions);
+    }
+  }, back);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (!$('news-bar')) return;
+  renderNewsBar().catch(() => {});
+  const current = () => WHATS_NEW.find(n => n.id === $('news-bar').dataset.id);
+  $('news-open').addEventListener('click', () => { const n = current(); if (n) showNewsDetail(n); });
+  $('news-later').addEventListener('click', () => { _newsLaterThisTime = true; renderNewsBar(); });
+  $('news-dismiss').addEventListener('click', async () => { await dismissNews($('news-bar').dataset.id); renderNewsBar(); });
+  $('guide-btn').addEventListener('click', () => showGuideIndex());
+  $('sheet-close').addEventListener('click', closeSheet);
+  $('sheet-back').addEventListener('click', () => { if (_sheetBack) _sheetBack(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
+});
