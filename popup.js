@@ -2100,6 +2100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       loginBtn.disabled = false;
       refreshLoginBar();
+      reloadSharedFields().catch(() => {});
     }
   });
   logoutBtn.addEventListener('click', async () => {
@@ -2107,6 +2108,15 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshLoginBar();
   });
 });
+
+// ログインで会社の共有設定が入ったら、開いている設定タブの欄にも出す（空の欄だけ）
+async function reloadSharedFields() {
+  const r = await chrome.storage.local.get(['apiKey', 'gasSettings']);
+  const g = r.gasSettings || {};
+  if (r.apiKey && !$('api-key').value) $('api-key').value = r.apiKey;
+  if (g.url && !$('gas-url').value) $('gas-url').value = g.url;
+  if (g.secret && !$('gas-secret').value) $('gas-secret').value = g.secret;
+}
 
 function escapeHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
