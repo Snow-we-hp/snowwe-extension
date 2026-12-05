@@ -1212,10 +1212,9 @@ function renderSuggestion(result) {
   // 実機でこの状態になり、動いていないのか合う求人が無いのか分からなかった
   if (!(result.suggestions || []).length) {
     const empty = document.createElement('div');
-    empty.style.cssText = 'padding:12px;background:#FEF3C7;border-radius:6px;'
-      + 'font-size:12px;color:#92400E;line-height:1.8;';
+    empty.className = 'suggest-empty';
     empty.innerHTML = `
-      <div style="font-weight:600;margin-bottom:4px;">合致するポジションが見つかりませんでした</div>
+      <strong>合致するポジションが見つかりませんでした</strong>
       考えられる原因：
       <br>・職務経歴が十分に読み取れていない（下の診断で文字数を確認してください）
       <br>・募集要件を取得できず、ポジション名だけで判断している
@@ -1231,18 +1230,26 @@ function renderSuggestion(result) {
     const score = s.match_score || 0;
     const card = document.createElement('div');
     card.className = 'suggest-card' + (i === 0 ? ' best' : '');
-    const scoreLabel = score >= 80 ? '刺さる可能性 高' : score >= 60 ? '刺さる可能性 中' : '参考程度';
-    const scoreColor = score >= 80 ? '#059669' : score >= 60 ? '#D97706' : '#6B7280';
+    const fit = score >= 80 ? ['high', '刺さる可能性 高'] : score >= 60 ? ['mid', '刺さる可能性 中'] : ['low', '参考程度'];
+    const { company, title } = splitPositionName(s.position || '');
     card.innerHTML = `
       <div class="suggest-card-header">
-        <span class="suggest-rank">${i === 0 ? '🥇 最推奨' : i === 1 ? '🥈 次点' : '🥉 候補'}</span>
-        <span class="suggest-score" style="color:${scoreColor}">${score}点 <span style="font-size:10px;font-weight:normal">(${scoreLabel})</span></span>
+        <span class="suggest-rank">${i === 0 ? 'いちばん合う' : `候補 ${i + 1}`}</span>
+        <span class="suggest-score" aria-label="${score}点、${fit[1]}">
+          <span class="suggest-score-num">${score}</span><span class="suggest-score-unit">点</span>
+          <span class="suggest-fit ${fit[0]}">${fit[1]}</span>
+        </span>
       </div>
-      <div class="suggest-position">${escapeHtml(s.position || '')}</div>
+      ${company ? `<div class="suggest-company">${escapeHtml(company)}</div>` : ''}
+      <div class="suggest-position">${escapeHtml(title)}</div>
       <div class="suggest-reason">${escapeHtml(s.reason || '')}</div>
-      ${s.url ? `<a class="suggest-url" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">求人ページを開く ↗</a>` : ''}
-      <button class="use-position-btn" data-position="${escapeHtml(s.position || '')}">このポジションで生成</button>
-      <button class="scout-template-btn" data-position="${escapeHtml(s.position || '')}">📄 スカウト文面（全文）をコピー</button>
+      <div class="suggest-actions">
+        <button class="scout-template-btn" data-position="${escapeHtml(s.position || '')}">スカウト文面（全文）をコピー</button>
+        <div class="suggest-sub">
+          <button class="use-position-btn" data-position="${escapeHtml(s.position || '')}">このポジションで生成</button>
+          ${s.url ? `<a class="suggest-url" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">求人ページ ↗</a>` : ''}
+        </div>
+      </div>
     `;
     container.appendChild(card);
 
@@ -1264,12 +1271,12 @@ function renderSuggestion(result) {
         tmplBtn.textContent = '文面を作成中...';
         const template = await buildFullTemplate(personalized, s.position);
         await navigator.clipboard.writeText(template);
-        tmplBtn.textContent = '✅ コピーしました';
+        tmplBtn.textContent = 'コピーしました';
       } catch (e) {
-        tmplBtn.textContent = `❌ ${e.message}`;
+        tmplBtn.textContent = `できませんでした：${e.message}`;
       }
       setTimeout(() => {
-        tmplBtn.textContent = '📄 スカウト文面（全文）をコピー';
+        tmplBtn.textContent = 'スカウト文面（全文）をコピー';
         tmplBtn.disabled = false;
       }, 3000);
     });
@@ -1287,6 +1294,12 @@ function renderSuggestion(result) {
   }
 
   renderSuggestDiagnostics(container);
+}
+
+// 「会社名｜求人名」の形のポジション名を、会社名と求人名に分ける（区切りが無ければ全体を求人名に）
+function splitPositionName(name) {
+  const m = String(name).match(/^(.+?)\s*[｜|]\s*(.+)$/);
+  return m ? { company: m[1].trim(), title: m[2].trim() } : { company: '', title: String(name) };
 }
 
 // 今回の分析にかかった費用と、絞り込みでどのファームが残ったかを結果の下に出す。

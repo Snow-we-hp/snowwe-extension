@@ -258,16 +258,42 @@
     /* ── ポジション提案 ─────────────────────── */
     .suggest-card {
       border: 1px solid var(--line); border-radius: var(--radius);
-      padding: 12px; margin-bottom: 8px; background: var(--bg);
+      padding: 14px; margin-bottom: 12px; background: var(--bg);
     }
     .suggest-card.best { border-color: var(--accent-line); box-shadow: inset 3px 0 0 var(--accent); }
-    .suggest-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .suggest-rank { font-size: 12px; font-weight: 600; color: var(--accent); }
-    .suggest-score { font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); padding: 2px 8px; border-radius: 99px; }
-    .suggest-position { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-    .suggest-reason { font-size: 12px; color: var(--text-2); line-height: 1.6; margin-bottom: 8px; }
-    .suggest-url { display: inline-block; font-size: 12px; color: var(--accent); margin-bottom: 8px; word-break: break-all; }
-    .use-position-btn { width: 100%; }
+    /* 上段：順位（左）と点数（右）。点数は数字を大きく、判定はやわらかい色の札で */
+    .suggest-card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .suggest-rank {
+      font-size: 11px; font-weight: 600; letter-spacing: .02em;
+      color: var(--text-2); background: var(--surface); padding: 2px 8px; border-radius: 99px;
+    }
+    .suggest-card.best .suggest-rank { color: var(--accent); background: var(--accent-soft); }
+    .suggest-score { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; }
+    .suggest-score-num { font-size: 18px; font-weight: 700; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+    .suggest-score-unit { font-size: 11px; color: var(--text-3); }
+    .suggest-fit { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid; }
+    .suggest-fit.high { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
+    .suggest-fit.mid  { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+    .suggest-fit.low  { color: var(--text-2); background: var(--surface); border-color: var(--line); }
+    /* 会社名（小さく）→ 求人名（見出し）→ 理由 */
+    .suggest-company { font-size: 12px; color: var(--text-2); margin-bottom: 2px; }
+    .suggest-position { font-size: 14px; font-weight: 600; line-height: 1.5; margin-bottom: 8px; }
+    .suggest-reason { font-size: 12px; color: var(--text-2); line-height: 1.7; margin-bottom: 12px; }
+    /* 操作：主（塗り）を1つ、その下に副（枠）と求人ページへのリンクを並べる */
+    .suggest-actions { display: flex; flex-direction: column; gap: 8px; }
+    .suggest-actions .scout-template-btn { margin-top: 0; min-height: 36px; font-size: 13px; }
+    .suggest-sub { display: flex; align-items: center; gap: 8px; }
+    .suggest-sub .use-position-btn { flex: 1; width: auto; }
+    .suggest-url {
+      display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 6px 8px;
+      font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none; border-radius: var(--radius-sm); white-space: nowrap;
+    }
+    .suggest-url:hover { background: var(--accent-soft); }
+    .suggest-empty {
+      padding: 12px; border-radius: var(--radius); border: 1px solid var(--warn-line);
+      background: var(--warn-bg); color: var(--warn); font-size: 12px; line-height: 1.8;
+    }
+    .suggest-empty strong { display: block; margin-bottom: 4px; }
 
     /* ── 一次選定 ───────────────────────────── */
     .action-list { display: flex; flex-direction: column; gap: 10px; }
