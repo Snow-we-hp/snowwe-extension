@@ -429,6 +429,14 @@
     }
     .chat-intro { color: var(--text-2); font-size: 12px; }
     .chat-intro .caution { color: var(--warn); }
+    .chat-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chip-btn {
+      min-height: 28px; padding: 4px 10px; border-radius: 99px;
+      border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent);
+      font-size: 12px; font-weight: 500;
+    }
+    .chip-btn:hover:not(:disabled) { background: #e2e0f8; }
+    .chip-btn:disabled { opacity: .55; cursor: not-allowed; }
     .chat-input-row { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }
     .chat-input-row textarea { flex: 1; min-height: 56px; }
     .chat-input-row .primary-btn { width: auto; }
@@ -635,16 +643,22 @@
 
 <!-- ───────── 相談 ───────── -->
 <section class="tab-content" id="tab-chat">
-  <div id="chat-knowledge-status" class="chat-meta"></div>
   <div id="chat-candidate-status" class="chat-meta"></div>
 
   <div id="chat-log" class="chat-log">
     <div class="chat-intro">
-      社内ナレッジ（scout の FAQ）とポジション情報をもとに答えます。<br>
-      例：「このファームの選考は何次まで？」「未経験可のポジションは？」<br>
-      候補者について聞くときは、先に下の「画面の候補者を読み込む」を押してください。<br>
-      <span class="caution">候補者の氏名や経歴は入力しないでください。</span>
+      Slack の「Snow-we アシスタント」と同じしくみで答えます。Scout・スカウトの数字・ポジション・共有ドライブ・Slack を調べられます。<br>
+      「画面の候補者を読み込む」を押すと、いま開いている候補者を前提に答えます。<br>
+      <span class="caution">候補者の連絡先（メール・電話）は入力しないでください。</span>
     </div>
+  </div>
+
+  <!-- よく聞くこと。押すとそのまま聞く（候補者を読み込んでいなければ先に読み込む） -->
+  <div class="chat-quick" id="chat-quick">
+    <button type="button" class="chip-btn" data-q="この人に合うポジションを3つ、理由と一緒に教えて">合うポジション</button>
+    <button type="button" class="chip-btn" data-q="この人に刺さりそうな訴求ポイントと、スカウト文の書き出しの案を教えて">刺さる訴求</button>
+    <button type="button" class="chip-btn" data-q="この人は Scout に登録済み？前にやりとりがあれば経緯も教えて">Scout に登録済み？</button>
+    <button type="button" class="chip-btn" data-q="この人と似た経歴の人に送ったスカウトで、返信が来たものの傾向を教えて">似た人の返信傾向</button>
   </div>
 
   <div class="chat-input-row">
@@ -657,7 +671,6 @@
       <button id="chat-load-candidate-btn" class="btn">画面の候補者を読み込む</button>
       <button id="chat-reset-btn" class="text-btn">会話をリセット</button>
     </div>
-    <button id="chat-reload-knowledge-btn" class="text-btn">ナレッジを取り直す</button>
   </div>
   <div id="chat-status" class="status idle" style="min-height:0;"></div>
 </section>

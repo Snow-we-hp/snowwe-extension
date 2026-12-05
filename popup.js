@@ -2530,102 +2530,45 @@ function buildKnowledgeBlock(items, positions) {
   return lines.join('\n');
 }
 
-async function runChat() {
-  const apiKey = sanitizeApiKey($('api-key').value);
-  if (!apiKey) {
-    setStatus('chat', 'error', '設定タブで Claude APIキーを入力して保存してください');
-    return;
-  }
+// 相談は Slack のボット（Snow-we アシスタント）と同じ頭脳に聞く（background.js の botChat）。
+// ボットは Scout・スカウトの数字・ポジション・共有ドライブ・Slack を調べて答える。
+// 画面の候補者を読み込んでいれば、その経歴（と近いポジション）を添えて送る。費用はボットの予算から払う
+async function runChat(preset) {
   const input = $('chat-input');
-  const question = (input.value || '').trim();
+  const question = (preset || input.value || '').trim();
   if (!question) return;
 
   $('chat-send-btn').disabled = true;
-  input.value = '';
+  document.querySelectorAll('#chat-quick .chip-btn').forEach(b => { b.disabled = true; });
+  if (!preset) input.value = '';
   _chatMessages.push({ role: 'user', content: question });
   chatAppend('user', question);
-  setStatus('chat', 'loading', '考えています...');
+  setStatus('chat', 'loading', '調べています…（Scout や資料を見るので、数十秒かかることがあります）');
 
   try {
-    const knowledge = await loadKnowledge();
-    let positions = [];
-    try {
-      const resp = await chrome.runtime.sendMessage({ type: 'getPositionList' });
-      positions = resp?.positions || [];
-    } catch (_) {}
-
-    const block = buildKnowledgeBlock(knowledge.items, positions);
-    const system = [
-      {
-        type: 'text',
-        text: 'あなたはハイクラスコンサル転職エージェントの社内アシスタントです。'
-          + '下の社内ナレッジとポジション一覧だけを根拠に、日本語で簡潔に答えてください。\n\n'
-          + '守ること:\n'
-          + '- ナレッジに書かれていないことは「ナレッジに書かれていません」と答える。推測で補わない\n'
-          // 実データで、答えの中で2回言い直しながら結論に辿り着く出力が出た。
-          // 読む側はどれが答えなのか分からず、確かめ直す手間が増える。
-          // 以前は「結論を最初の一文に書く」と指示していたが、考える前に結論を
-          // 書かせることになり、間違った結論を出してから訂正する形になった。
-          // 考える場所は thinking に分けてあるので、ここでは完成した答えだけを求める
-          + '- 出力には最終的な答えだけを書く。検討の過程・言い直し・訂正を含めない\n'
-          + '- まず結論、次に根拠、の順で短く書く\n'
-          + '- 数値の基準は、ナレッジに書かれた範囲をそのまま使う。言い換えたり計算し直したりしない\n'
-          + '- 答えの根拠になった見出しを最後に「参照: 〜」として示す\n'
-          + '- 候補者について聞かれたとき、「いま画面に開いている候補者」が渡されていなければ、推測せず「画面の候補者を読み込む」を押すよう伝える\n'
-          + '- 聞かれたことに答える。前置きや一般論は書かない\n\n'
-          + block,
-        // ナレッジは毎回同じ内容を送ることになるため、キャッシュして費用を抑える
-        cache_control: { type: 'ephemeral' },
-      },
-    ];
-
-    // 候補者は人ごとに変わるので、キャッシュする塊とは分けて添える
-    if (_chatCandidate) {
-      system.push({
-        type: 'text',
-        text: '# いま画面に開いている候補者\n'
-          + '以下はこの候補者のプロフィールです。候補者について聞かれたら、これを根拠に答えてください。\n'
-          // 実機で「近いポジションの多くがアクセンチュアだから即NG」という誤答が出た。
-          // アクセンチュアは募集している側であって、候補者の職歴ではない。
-          // 一次選定のプロンプトでも同じ間違いを明示的に禁じている
-          + '【重要】NG判定に使ってよいのは、候補者自身の勤務先・経歴だけです。'
-          + '下に並ぶポジションは募集している側であって、候補者の職歴ではありません。'
-          + 'ポジションの企業名を候補者の職歴と取り違えて判定しないでください。\n'
-          + '「この人に合うポジションは」と聞かれたら、下のポジションから具体名を挙げて、'
-          + 'なぜ合うのかを候補者の経歴と結び付けて答えてください。\n\n'
-          + _chatCandidate.profileText.slice(0, 6000)
-          + (_chatCandidate.matches && _chatCandidate.matches.length
-            ? '\n\n## この候補者と内容が近い募集中のポジション（意味の近さで検索した順）\n'
-              + _chatCandidate.matches.map((m, i) =>
-                  `${i + 1}. ${m.firm}｜${m.title}`
-                  + (m.profileSummary ? `\n   ${m.profileSummary}` : ''))
-                .join('\n')
-            : ''),
-      });
-    }
-
-    const data = await claudeFetch(apiKey, {
-      model: CHAT_MODEL,
-      max_tokens: 4000,
-      // 考える場所を答えと分ける。これが無いと、思考の過程がそのまま答えに出て、
-      // 間違った結論を書いてから訂正する形になる（実機で確認）
-      thinking: { type: 'adaptive' },
-      system,
-      messages: _chatMessages.slice(-CHAT_MAX_TURNS),
+    const candidate = _chatCandidate ? {
+      platform: _chatCandidate.platform || '',
+      profileText: _chatCandidate.profileText.slice(0, 10000)
+        + (_chatCandidate.matches && _chatCandidate.matches.length
+          ? '\n\n（参考：この候補者と内容が近い募集中のポジション）\n'
+            + _chatCandidate.matches.map((m, i) => `${i + 1}. ${m.firm}｜${m.title}`).join('\n')
+          : ''),
+    } : null;
+    const res = await chrome.runtime.sendMessage({
+      type: 'botChat', messages: _chatMessages.slice(-CHAT_MAX_TURNS), candidate,
     });
-    const answer = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim()
-      || '（応答が空でした）';
+    if (!res || !res.ok) throw new Error((res && res.error) || 'ボットに届きませんでした');
+    const answer = (res.text || '').trim() || '（応答が空でした）';
     _chatMessages.push({ role: 'assistant', content: answer });
     chatAppend('assistant', answer);
-
-    const n = (knowledge.items || []).length;
-    setStatus('chat', 'success', `回答しました（ナレッジ${n}件 / ポジション${positions.length}件を参照）`);
+    setStatus('chat', 'success', _chatCandidate ? '回答しました（画面の候補者を前提に）' : '回答しました');
   } catch (e) {
     // 送って失敗した質問を履歴に残すと、次の送信で文脈が壊れる
     _chatMessages.pop();
-    setStatus('chat', 'error', `エラー: ${e.message}`);
+    setStatus('chat', 'error', e.message);
   } finally {
     $('chat-send-btn').disabled = false;
+    document.querySelectorAll('#chat-quick .chip-btn').forEach(b => { b.disabled = false; });
   }
 }
 
@@ -2649,15 +2592,12 @@ if ($('chat-send-btn')) {
     setStatus('chat', '', '');
   });
   $('chat-load-candidate-btn').addEventListener('click', () => loadChatCandidate());
-  $('chat-reload-knowledge-btn').addEventListener('click', async () => {
-    setStatus('chat', 'loading', 'ナレッジを取り直しています...');
-    try {
-      const k = await loadKnowledge(true);
-      setStatus('chat', 'success', `ナレッジを取り直しました（${(k.items || []).length}件）`);
-      renderKnowledgeStatus(k);
-    } catch (e) {
-      setStatus('chat', 'error', `エラー: ${e.message}`);
-    }
+  document.querySelectorAll('#chat-quick .chip-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!_chatCandidate) await loadChatCandidate();
+      if (!_chatCandidate) return; // 読み込めなかった（理由は状態の欄に出ている）
+      runChat(btn.dataset.q);
+    });
   });
 }
 
@@ -2666,6 +2606,15 @@ if ($('chat-send-btn')) {
 // プロフィールの取得は文生成タブと同じ経路（取り切れていない場合は弾く）。
 // あわせて、その候補者に内容が近いポジションをベクトル検索で引いておく。
 // ポジションは735件あり、名前の一覧だけでは「この人に合うのは」に答えられない
+// タブのアドレスから媒体名（ボットに、どの媒体の候補者かを伝えるため）
+function platformNameFromUrl(url) {
+  const h = (() => { try { return new URL(url).hostname; } catch (_) { return ''; } })();
+  const table = [[/bizreach|es-support/, 'ビズリーチ'], [/doda/, 'dodaX'], [/recruitdirect|rikunabi|hrtech/, 'RDS'],
+    [/green-japan/, 'グリーン'], [/ambi/, 'AMBI'], [/mynavi/, 'マイナビ'], [/linkedin/, 'LinkedIn']];
+  const hit = table.find(([re]) => re.test(h));
+  return hit ? hit[1] : '';
+}
+
 async function loadChatCandidate() {
   setStatus('chat', 'loading', '画面の候補者を読み込んでいます...');
   try {
@@ -2693,7 +2642,7 @@ async function loadChatCandidate() {
       console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', e.message);
     }
 
-    _chatCandidate = { profileText, matches, at: Date.now() };
+    _chatCandidate = { profileText, matches, platform: platformNameFromUrl(tab && tab.url), at: Date.now() };
     renderChatCandidate();
     setStatus('chat', 'success',
       `候補者を読み込みました（${profileText.length}文字`
@@ -2730,16 +2679,6 @@ function renderKnowledgeStatus(k) {
   el.textContent = `ナレッジ ${(k.items || []).length}件（取得: ${when}）`;
 }
 
-// 相談タブを開いたときに、ナレッジの状態を出しておく。
-// 「何件読めているか」が見えないと、シートを直したのに反映されていないことに気づけない
-document.querySelectorAll('.tab-btn').forEach(btn => {
-  if (btn.dataset.tab !== 'chat') return;
-  btn.addEventListener('click', async () => {
-    try { renderKnowledgeStatus(await loadKnowledge()); } catch (e) {
-      setStatus('chat', 'error', `ナレッジを読めていません: ${e.message}`);
-    }
-  });
-});
 
 // ============================================================
 // 画面診断（設定タブ）
