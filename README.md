@@ -6,6 +6,7 @@
 
 [docs/新メンバー導入手順.md](docs/新メンバー導入手順.md) の順に進める。担当者名の登録は不要で、会社の Google アカウントでログインすると、
 メールアドレスの @ の前のローマ字から自動で決まる（例: kokona.suzuki@snow-we.jp →「ここな」）。
+Claude API キーとスプレッドシート連携の URL・シークレットも、ログインすると会社の共有設定（Supabase の extension_shared_config）から自動で入る。
 
 ## 更新
 

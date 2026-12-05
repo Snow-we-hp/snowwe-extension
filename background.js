@@ -2,6 +2,8 @@
 
 // 会社のアカウントから担当者名を決める処理（staff-from-account.js）
 importScripts('staff-from-account.js');
+// 会社の共有設定（APIキー・スプレッドシート連携）をログイン時に入れる処理（shared-config.js）
+importScripts('shared-config.js');
 
 // 通常のポップアップ（action.default_popup）は、ページ上をクリックしたりタブを切り替えたり
 // すると自動的に閉じてしまい、承認待ちレビュー中にRDSの候補者詳細を見ながら操作できない・
@@ -590,6 +592,7 @@ async function supabaseLogin() {
   }
   const session = await _saveSupabaseSession(data);
   await syncRecruiterFromAccount().catch(() => {});
+  await syncSharedConfig().catch(() => {});
   // ログインするまで送れなかった記録を、すぐ送る
   try {
     await requeueAuthDeadLetters();
@@ -651,6 +654,25 @@ async function getSupabaseAuthStatus() {
   const { [SUPABASE_AUTH_STORAGE]: s } = await chrome.storage.local.get([SUPABASE_AUTH_STORAGE]);
   const loggedIn = !!(s && s.access_token && _isAllowedEmail(s.email));
   return { loggedIn, email: (s && s.email) || null, staffName: loggedIn ? staffNameFromEmail(s.email) : '' };
+}
+
+// ログイン中なら、会社の共有設定（Claude APIキー・スプレッドシート連携）を Supabase から読み、
+// 空の欄（または前回この仕組みで入れたままの欄）に入れる（shared-config.js）。新しく入った人がログインだけで使えるようにするため
+async function syncSharedConfig() {
+  const token = await getSupabaseAccessToken().catch(() => null);
+  if (!token) return { changed: false };
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/extension_shared_config?select=key,value`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return { changed: false };
+  const shared = sharedConfigFromRows(await res.json());
+  const stored = await chrome.storage.local.get(['apiKey', 'gasSettings', 'sharedConfigApplied']);
+  const updates = sharedConfigUpdates(shared, stored);
+  if (!updates) return { changed: false };
+  await chrome.storage.local.set(updates);
+  // 値はログに出さない。どの欄を入れたかだけ
+  console.log('[snowwe] 会社の共有設定を入れました:', Object.keys(updates).filter(k => k !== 'sharedConfigApplied').join(', ') || '（記録のみ）');
+  return { changed: true };
 }
 
 // ログイン中なら、担当者名をアカウントから決めた名前に合わせる（staff-from-account.js）。
@@ -1183,6 +1205,7 @@ async function getInstallId() {
 async function sendHeartbeat(trigger) {
   try {
     await syncRecruiterFromAccount().catch(() => {});
+    await syncSharedConfig().catch(() => {});
     const store = await chrome.storage.local.get([
       'gasSettings', 'recruiterName', 'scoutHistory', 'supabaseScoutQueue', 'gasScoutQueue', SUPABASE_AUTH_STORAGE,
     ]);
@@ -1550,6 +1573,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'getSupabaseAuthStatus') {
     // popup を開いたときにも、担当者名をアカウントに合わせておく
     syncRecruiterFromAccount().catch(() => {})
+      .then(() => syncSharedConfig().catch(() => {}))
       .then(() => getSupabaseAuthStatus()).then(sendResponse).catch(() => sendResponse({ loggedIn: false, email: null }));
     return true;
   }
