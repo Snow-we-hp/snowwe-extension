@@ -149,6 +149,29 @@ function renderHeaderUsage(res) {
   chip.hidden = false;
 }
 
+// APIキーを表示／コピーする（共有設定などに貼るため）。表示は押したときだけ
+document.addEventListener('DOMContentLoaded', () => {
+  const input = $('api-key'), toggle = $('api-key-toggle'), copy = $('api-key-copy'), status = $('api-key-copy-status');
+  if (!input || !toggle || !copy) return;
+  toggle.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggle.textContent = show ? 'キーを隠す' : 'キーを表示';
+    toggle.setAttribute('aria-pressed', String(show));
+  });
+  copy.addEventListener('click', async () => {
+    const key = sanitizeApiKey(input.value);
+    if (!key) { status.textContent = 'キーが入っていません'; return; }
+    try {
+      await navigator.clipboard.writeText(key);
+      status.textContent = 'コピーしました';
+    } catch (_) {
+      status.textContent = 'コピーできませんでした。「キーを表示」から選んでコピーしてください';
+    }
+    setTimeout(() => { status.textContent = ''; }, 3000);
+  });
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   // 右上の利用額を押したら、設定タブの上限の欄へ
   $('header-usage')?.addEventListener('click', () => {

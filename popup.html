@@ -201,6 +201,8 @@
       color: var(--accent); font-size: 12px; font-weight: 500;
     }
     .text-btn:hover { text-decoration: underline; }
+    .key-tools { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+    .key-tools .hint { margin: 0; }
     .text-btn.danger { color: var(--ng); }
 
     /* ── 状態表示 ───────────────────────────── */
@@ -635,6 +637,12 @@
     <div class="row">
       <input class="grow" type="password" id="api-key" placeholder="sk-ant-api03-..." autocomplete="off" />
       <button class="save-btn" id="save-btn">保存</button>
+    </div>
+    <!-- 入っているキーを別の場所（共有設定など）に貼るため。ふだんは伏せておく -->
+    <div class="key-tools">
+      <button type="button" class="text-btn" id="api-key-toggle" aria-pressed="false">キーを表示</button>
+      <button type="button" class="text-btn" id="api-key-copy">コピー</button>
+      <span class="hint" id="api-key-copy-status" role="status"></span>
     </div>
     <div id="api-cost-display" class="hint"></div>
 
