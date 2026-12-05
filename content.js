@@ -6,6 +6,47 @@
 const _INSTANCE_ID = String(Date.now());
 document.documentElement.setAttribute('data-snow-we-id', _INSTANCE_ID);
 
+// 媒体の画面に出す表示（警告・通知・判定バッジ・承認待ち）の色を、サイドパネル（popup.html の :root）と同じ値にそろえる。
+// 色はここの --sw-* だけを使い、各所で直接書かない
+const SNOWWE_TOKENS = {
+    '--sw-text': '#1a1a1c',
+    '--sw-text-2': '#55555a',
+    '--sw-text-3': '#75757a',
+    '--sw-line': '#dcdce0',
+    '--sw-surface': '#f5f5f7',
+    '--sw-accent': '#4b44a8',
+    '--sw-accent-soft': '#eeedfb',
+    '--sw-accent-line': '#c9c6f0',
+    '--sw-ok': '#1b6b45',
+    '--sw-ok-bg': '#e7f5ee',
+    '--sw-ok-line': '#9fd5b9',
+    '--sw-ok-fill': '#2e9d63',
+    '--sw-warn': '#7a4a00',
+    '--sw-warn-bg': '#fff4dc',
+    '--sw-warn-line': '#f0cc7a',
+    '--sw-warn-fill': '#e0a42a',
+    '--sw-ng': '#b4232a',
+    '--sw-ng-bg': '#fdecec',
+    '--sw-ng-line': '#f2aaaa',
+    '--sw-ng-fill': '#d9474e',
+    '--sw-ink': '#1f1f23',
+    '--sw-ink-text-2': '#c9c6f0',
+    '--sw-ink-line': '#3a3a40',
+};
+(function ensureSnowweTokens() {
+  try {
+    // ページの CSS に負けないよう、html 要素に直接持たせる
+    for (const [k, v] of Object.entries(SNOWWE_TOKENS)) document.documentElement.style.setProperty(k, v);
+    if (document.getElementById('snowwe-tokens')) return;
+    const st = document.createElement('style');
+    st.id = 'snowwe-tokens';
+    st.textContent = '@keyframes snowwe-spin{to{transform:rotate(360deg)}}'
+      + '.snowwe-spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;'
+      + 'border-radius:50%;animation:snowwe-spin .8s linear infinite;vertical-align:-2px}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (_) {}
+})();
+
 // 現在選択中のポジション名を同期的に参照できるようキャッシュしておく。
 // 「スカウト」ボタン押下時にフォールバック用ポジションを非同期(chrome.storage読み込み後)に
 // 追記する作りだと、RDSの一括送信等で候補者が高速に連続処理された場合、次の候補者の
@@ -110,10 +151,10 @@ function showBigWarningOverlay({ id, title, message, actionLabel, onAction, onCl
     `;
     const card = document.createElement('div');
     card.style.cssText = `
-      background:#b91c1c;color:#fff;max-width:760px;width:100%;
+      background:var(--sw-ng);color:#fff;max-width:760px;width:100%;
       border-radius:16px;padding:40px 44px;box-sizing:border-box;
       box-shadow:0 12px 48px rgba(0,0,0,0.5);text-align:center;
-      border:6px solid #fca5a5;
+      border:6px solid var(--sw-ng-line);
     `;
     const h = document.createElement('div');
     h.style.cssText = 'font-size:34px;font-weight:800;line-height:1.3;margin-bottom:18px;';
@@ -131,7 +172,7 @@ function showBigWarningOverlay({ id, title, message, actionLabel, onAction, onCl
       const act = document.createElement('button');
       act.textContent = actionLabel;
       act.style.cssText = `
-        background:#fff;color:#b91c1c;border:none;border-radius:10px;
+        background:#fff;color:var(--sw-ng);border:none;border-radius:10px;
         padding:16px 32px;font-size:19px;font-weight:800;cursor:pointer;
       `;
       act.addEventListener('click', () => { if (onAction) onAction(); });
@@ -143,7 +184,7 @@ function showBigWarningOverlay({ id, title, message, actionLabel, onAction, onCl
       const closeBtn = document.createElement('button');
       closeBtn.textContent = '閉じる';
       closeBtn.style.cssText = `
-        background:transparent;color:#fff;border:2px solid #fca5a5;border-radius:10px;
+        background:transparent;color:#fff;border:2px solid var(--sw-ng-line);border-radius:10px;
         padding:16px 28px;font-size:17px;font-weight:700;cursor:pointer;
       `;
       closeBtn.addEventListener('click', () => {
@@ -166,10 +207,10 @@ function showExtensionInvalidatedBanner() {
   // 再読み込みでしか直らないので、閉じさせずに再読み込みを促す
   showBigWarningOverlay({
     id: 'snowwe-invalidated-overlay',
-    title: '⚠️ このタブでは記録が保存されません',
+    title: 'このタブでは記録が保存されません',
     message: 'Snow-we拡張機能が更新されたため、このページは拡張機能から切り離されています。'
       + 'このままスカウトを送ると記録が残りません。ページを再読み込みしてから再開してください。',
-    actionLabel: '🔄 ページを再読み込みする',
+    actionLabel: 'ページを再読み込みする',
     onAction: () => { location.reload(); },
   });
 }
@@ -184,9 +225,9 @@ function showRecruiterMissingBanner() {
   // （設定タブで保存すると storage.onChanged が発火してキャッシュが更新される）
   showBigWarningOverlay({
     id: 'snowwe-recruiter-overlay',
-    title: '⚠️ 担当者名を設定してください',
+    title: '担当者名を設定してください',
     message: '担当者名が未設定のままスカウトを送ると、記録は残りますが「誰が送ったか不明」の状態になり、'
-      + '担当者別の集計から漏れます。サイドパネルの「⚙️ 設定」タブで担当者名を入力して保存してください。',
+      + '担当者別の集計から漏れます。サイドパネルの「設定」タブで担当者名を入力して保存してください。',
     actionLabel: '設定したので確認する',
     onAction: () => {
       chrome.storage.local.get(['gasSettings', 'recruiterName']).then(r => {
@@ -194,7 +235,7 @@ function showRecruiterMissingBanner() {
         if (name) {
           _cachedRecruiterName = name;
           document.getElementById('snowwe-recruiter-overlay')?.remove();
-          showAutoStatus(`✅ 担当者名「${name}」を確認しました`, 4000);
+          showAutoStatus(`担当者名「${name}」を確認しました`, 4000);
         } else {
           showAutoStatus('担当者名がまだ設定されていません。設定タブで保存してください', 5000);
         }
@@ -216,7 +257,7 @@ function isCompanyLogin(auth) {
 function showLoginRequiredOverlay() {
   showBigWarningOverlay({
     id: LOGIN_OVERLAY_ID,
-    title: '🔒 会社のGoogleアカウントでログインしてください',
+    title: '会社のGoogleアカウントでログインしてください',
     message: 'この拡張機能は、会社のGoogleアカウント（@snow-we.jp）でログインしないと使えません。'
       + 'ログインすると、担当者名も自動で決まります。送ったスカウトの記録は消えずに残り、ログインするとまとめて送られます。',
     actionLabel: '会社のGoogleでログイン',
@@ -225,13 +266,13 @@ function showLoginRequiredOverlay() {
         const r = await chrome.runtime.sendMessage({ type: 'supabaseLogin' });
         if (r && r.ok) {
           document.getElementById(LOGIN_OVERLAY_ID)?.remove();
-          showAutoStatus(`✅ ログインしました（${r.staffName || r.email || ''}）`, 5000);
+          showAutoStatus(`ログインしました（${r.staffName || r.email || ''}）`, 5000);
         } else {
-          showAutoStatus(`❌ ${(r && r.error) || 'ログインできませんでした。もう一度押してください'}`, 8000);
+          showAutoStatus(`${(r && r.error) || 'ログインできませんでした。もう一度押してください'}`, 8000);
         }
       } catch (e) {
         if (String(e && e.message).includes('Extension context invalidated')) showExtensionInvalidatedBanner();
-        else showAutoStatus('❌ ログインできませんでした。もう一度押してください', 8000);
+        else showAutoStatus('ログインできませんでした。もう一度押してください', 8000);
       }
     },
   });
@@ -269,11 +310,11 @@ function showOutdatedBanner(vs) {
     const isWin = /Windows/i.test(navigator.userAgent || '');
     showBigWarningOverlay({
       id: 'snowwe-outdated-overlay',
-      title: `⚠️ 拡張機能が古いままです（${vs.current} → ${vs.latest}）`,
+      title: `拡張機能が古いままです（${vs.current} → ${vs.latest}）`,
       message: '古いままだと、スカウトの記録が漏れたり誤ったりする不具合が直っていません。'
         + `デスクトップの snow-we フォルダにある「${isWin ? 'update.bat' : 'update.command'}」を`
         + 'ダブルクリックしてください。更新後は数分以内に自動で切り替わります'
-        + '（すぐに切り替えたい場合は chrome://extensions で🔄を押し、このページを再読み込み）。',
+        + '（すぐに切り替えたい場合は chrome://extensions で ↻ を押し、このページを再読み込み）。',
       actionLabel: '今日はもう出さない',
       onAction: () => {
         chrome.storage.local.set({ outdatedDismissedOn: today }).catch(() => {});
@@ -312,10 +353,10 @@ function showUpdateRequiredOverlay() {
     const bar = document.createElement('div');
     bar.id = 'snowwe-must-update';
     bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;'
-      + 'background:#B3261E;color:#fff;padding:14px 18px;font-size:13px;line-height:1.7;'
+      + 'background:var(--sw-ng);color:#fff;padding:14px 18px;font-size:13px;line-height:1.7;'
       + 'font-family:system-ui,-apple-system,sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.3)';
     const current = (() => { try { return chrome.runtime.getManifest().version; } catch (_) { return '?'; } })();
-    bar.innerHTML = '<div style="font-weight:700;margin-bottom:4px">⛔ 更新してから送信してください'
+    bar.innerHTML = '<div style="font-weight:700;margin-bottom:4px">更新してから送信してください'
       + `（いま v${current} / 必要 v${_blockSendMin}）</div>`
       + `<div>${(_blockSendMessage || '').replace(/[<>]/g, '')}</div>`
       + '<div style="margin-top:6px">update（update.command / update.bat）を実行し、'
@@ -507,14 +548,14 @@ async function showApprovalReviewPanel(items) {
     overlay.id = 'snow-we-approval-panel';
     overlay.style.cssText = `
       position:fixed;top:0;right:0;bottom:0;width:420px;z-index:2147483647;
-      background:#fff;border-left:1px solid #e2e8f0;box-shadow:-4px 0 20px rgba(0,0,0,0.15);
+      background:#fff;border-left:1px solid var(--sw-line);box-shadow:-4px 0 20px rgba(0,0,0,0.15);
       font-family:sans-serif;display:flex;flex-direction:column;
     `;
     const header = document.createElement('div');
-    header.style.cssText = 'padding:14px 16px;border-bottom:1px solid #e2e8f0;flex-shrink:0;';
+    header.style.cssText = 'padding:14px 16px;border-bottom:1px solid var(--sw-line);flex-shrink:0;';
     header.innerHTML = `
-      <div style="font-size:14px;font-weight:700;color:#1e293b;">✅ 承認待ち（${items.length}件）</div>
-      <div style="font-size:11px;color:#64748b;margin-top:3px;line-height:1.5;">AIが星をつけた候補者です。ポジションを確認・修正して承認してください（承認後の実際のスカウト送信は別のRPAが行います。この画面では送信されません）。</div>
+      <div style="font-size:14px;font-weight:700;color:var(--sw-text);">承認待ち（${items.length}件）</div>
+      <div style="font-size:11px;color:var(--sw-text-2);margin-top:3px;line-height:1.5;">AIが星をつけた候補者です。ポジションを確認・修正して承認してください（承認後の実際のスカウト送信は別のRPAが行います。この画面では送信されません）。</div>
     `;
     overlay.appendChild(header);
 
@@ -525,10 +566,10 @@ async function showApprovalReviewPanel(items) {
       if (existingReturn) existingReturn.remove();
       const returnBtn = document.createElement('button');
       returnBtn.id = 'snow-we-return-to-review';
-      returnBtn.textContent = '📋 承認パネルに戻る';
+      returnBtn.textContent = '承認パネルに戻る';
       returnBtn.style.cssText = `
         position:fixed;bottom:20px;right:20px;z-index:2147483647;
-        padding:10px 16px;background:#4f46e5;color:#fff;border:none;border-radius:8px;
+        padding:10px 16px;background:var(--sw-accent);color:#fff;border:none;border-radius:8px;
         font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.25);
         font-family:sans-serif;
       `;
@@ -545,29 +586,29 @@ async function showApprovalReviewPanel(items) {
 
     let remaining = items.length;
     const footer = document.createElement('div');
-    footer.style.cssText = 'padding:10px 16px;border-top:1px solid #e2e8f0;flex-shrink:0;';
+    footer.style.cssText = 'padding:10px 16px;border-top:1px solid var(--sw-line);flex-shrink:0;';
     const doneBtn = document.createElement('button');
     doneBtn.textContent = '閉じて次へ進む';
-    doneBtn.style.cssText = 'width:100%;padding:9px;background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;cursor:pointer;';
+    doneBtn.style.cssText = 'width:100%;padding:9px;background:var(--sw-surface);color:var(--sw-text-2);border:1px solid var(--sw-line);border-radius:6px;font-size:12px;cursor:pointer;';
     doneBtn.addEventListener('click', () => { overlay.remove(); resolve(); });
     footer.appendChild(doneBtn);
     overlay.appendChild(footer);
 
     items.forEach(item => {
       const card = document.createElement('div');
-      card.style.cssText = 'border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:8px;';
+      card.style.cssText = 'border:1px solid var(--sw-line);border-radius:8px;padding:10px;margin-bottom:8px;';
       const metaParts = [item.info?.age, item.info?.company, item.info?.univ].filter(Boolean);
       card.innerHTML = `
-        <div style="font-size:12px;color:#334155;margin-bottom:5px;">${escapeHtml(metaParts.join(' · ') || '情報なし')}</div>
-        ${item.reason ? `<div style="font-size:11px;color:#94a3b8;margin-bottom:6px;line-height:1.4;">🤖 ${escapeHtml(item.reason)}</div>` : ''}
+        <div style="font-size:12px;color:var(--sw-text);margin-bottom:5px;">${escapeHtml(metaParts.join(' · ') || '情報なし')}</div>
+        ${item.reason ? `<div style="font-size:11px;color:var(--sw-text-3);margin-bottom:6px;line-height:1.4;">${escapeHtml(item.reason)}</div>` : ''}
       `;
       // 年齢・会社名・大学とAI理由だけではポジション判断の材料として薄いため、
       // 本来の詳細プロフィール（職務経歴等）を開けるようにする。AI判定時の
       // getFullProfile()と同じ「カードクリック→詳細パネルでレジュメタブに切り替え」を
       // 流用する（実績のある処理のため、新たに不安定な自動化を作らずに済む）
       const viewBtn = document.createElement('button');
-      viewBtn.textContent = '🔍 候補者の詳細プロフィールを開く';
-      viewBtn.style.cssText = 'width:100%;padding:6px;margin-bottom:7px;background:#eff6ff;color:#1e40af;border:1px solid #93c5fd;border-radius:6px;font-size:11px;cursor:pointer;';
+      viewBtn.textContent = '候補者の詳細プロフィールを開く';
+      viewBtn.style.cssText = 'width:100%;padding:6px;margin-bottom:7px;background:var(--sw-accent-soft);color:var(--sw-accent);border:1px solid var(--sw-accent-line);border-radius:6px;font-size:11px;cursor:pointer;';
       viewBtn.addEventListener('click', async () => {
         if (!document.body.contains(item.el)) { alert('候補者のカードがページ上に見つかりません（スクロール等で表示が変わった可能性があります）'); return; }
         item.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -582,7 +623,7 @@ async function showApprovalReviewPanel(items) {
         } else {
           const prevOutline = item.el.style.outline;
           const prevOffset = item.el.style.outlineOffset;
-          item.el.style.outline = '3px solid #6366f1';
+          item.el.style.outline = '3px solid var(--sw-accent)';
           item.el.style.outlineOffset = '2px';
           setTimeout(() => { item.el.style.outline = prevOutline; item.el.style.outlineOffset = prevOffset; }, 3000);
         }
@@ -592,12 +633,12 @@ async function showApprovalReviewPanel(items) {
       // ドロップダウン自体は幅の都合で長いポジション名が省略されて見えることがあるため、
       // 現在選択中のポジション名を上に全文表示しておく（選択を変えるたびに更新する）
       const posLabel = document.createElement('div');
-      posLabel.style.cssText = 'font-size:11px;color:#334155;margin-bottom:4px;line-height:1.4;word-break:break-word;';
+      posLabel.style.cssText = 'font-size:11px;color:var(--sw-text);margin-bottom:4px;line-height:1.4;word-break:break-word;';
       posLabel.textContent = `送信ポジション: ${item.position || '（未設定）'}`;
       card.appendChild(posLabel);
 
       const select = document.createElement('select');
-      select.style.cssText = 'width:100%;padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;margin-bottom:7px;';
+      select.style.cssText = 'width:100%;padding:6px 8px;border:1px solid var(--sw-line);border-radius:6px;font-size:12px;margin-bottom:7px;';
       const posOptions = positions.length > 0 ? positions : (item.position ? [item.position] : []);
       posOptions.forEach(p => {
         const opt = document.createElement('option');
@@ -613,27 +654,27 @@ async function showApprovalReviewPanel(items) {
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:6px;';
       const approveBtn = document.createElement('button');
-      approveBtn.textContent = '✅ 承認';
-      approveBtn.style.cssText = 'flex:1;padding:7px;background:#d1fae5;color:#065f46;border:1px solid #34d399;border-radius:6px;font-size:12px;cursor:pointer;';
+      approveBtn.textContent = '承認';
+      approveBtn.style.cssText = 'flex:1;padding:7px;background:var(--sw-ok-bg);color:var(--sw-ok);border:1px solid var(--sw-ok-line);border-radius:6px;font-size:12px;cursor:pointer;';
       const rejectBtn = document.createElement('button');
-      rejectBtn.textContent = '❌ 却下';
-      rejectBtn.style.cssText = 'flex:1;padding:7px;background:#fee2e2;color:#991b1b;border:1px solid #f87171;border-radius:6px;font-size:12px;cursor:pointer;';
+      rejectBtn.textContent = '却下';
+      rejectBtn.style.cssText = 'flex:1;padding:7px;background:var(--sw-ng-bg);color:var(--sw-ng);border:1px solid var(--sw-ng-line);border-radius:6px;font-size:12px;cursor:pointer;';
 
       const finish = () => {
         card.remove();
         remaining--;
-        header.querySelector('div').textContent = `✅ 承認待ち（残り${remaining}件）`;
+        header.querySelector('div').textContent = `承認待ち（残り${remaining}件）`;
       };
 
       approveBtn.addEventListener('click', async () => {
         approveBtn.disabled = true; rejectBtn.disabled = true;
-        approveBtn.textContent = '⏳ 承認中...';
+        approveBtn.textContent = '承認中...';
         item.position = select.value;
         // 実際のスカウト送信は拡張機能内では行わない（Playwright RPA側の役割）。
         // ここでの自動送信クリックはRDSのReact UIに対して不安定だったため廃止し、
         // 承認はscout_queueのステータス更新のみに専念する。
         await updateScoutQueueStatus(item.candidateId, getPlatform(), { status: 'approved', position: select.value, reviewed_at: new Date().toISOString() });
-        approveBtn.textContent = '✅ 承認済み（送信はRPAが実行）';
+        approveBtn.textContent = '承認済み（送信はRPAが実行）';
         finish();
       });
       rejectBtn.addEventListener('click', async () => {
@@ -704,7 +745,7 @@ function injectStyles() {
   style.id = 'snow-we-styles';
   style.textContent = `
     .snow-we-selected {
-      outline: 3px solid #6366F1 !important;
+      outline: 3px solid var(--sw-accent) !important;
       outline-offset: -2px;
       transition: outline .2s;
     }
@@ -722,22 +763,22 @@ function injectStyles() {
       box-shadow: 0 1px 4px rgba(0,0,0,.25) !important;
       font-family: -apple-system, sans-serif !important;
     }
-    .snow-we-badge.checking { background: #6366F1 !important; color: #fff !important; }
-    .snow-we-badge.ok       { background: #059669 !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
-    .snow-we-badge.ng       { background: #DC2626 !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
-    .snow-we-badge.warn     { background: #D97706 !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
-    .snow-we-badge.corrected { background: #6366F1 !important; color: #fff !important; }
+    .snow-we-badge.checking { background: var(--sw-accent) !important; color: #fff !important; }
+    .snow-we-badge.ok       { background: var(--sw-ok) !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
+    .snow-we-badge.ng       { background: var(--sw-ng) !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
+    .snow-we-badge.warn     { background: var(--sw-warn) !important; color: #fff !important; cursor: pointer !important; pointer-events: auto !important; }
+    .snow-we-badge.corrected { background: var(--sw-accent) !important; color: #fff !important; }
     .snow-we-badge.ok:hover, .snow-we-badge.ng:hover, .snow-we-badge.warn:hover {
       filter: brightness(1.15) !important;
     }
     .snow-we-fb-popup {
       position: absolute !important; top: 28px !important; right: 6px !important;
-      background: #1e1b4b !important; border-radius: 8px !important; padding: 6px 8px !important;
+      background: var(--sw-ink) !important; border-radius: 8px !important; padding: 6px 8px !important;
       z-index: 9999999 !important; display: flex !important; flex-direction: column !important;
       gap: 4px !important; box-shadow: 0 4px 16px rgba(0,0,0,.5) !important; min-width: 130px !important;
     }
     .snow-we-fb-popup span {
-      color: #a5b4fc !important; font-size: 10px !important; font-weight: 600 !important;
+      color: var(--sw-ink-text-2) !important; font-size: 10px !important; font-weight: 600 !important;
       padding: 0 2px 2px !important; font-family: -apple-system, sans-serif !important;
     }
     .snow-we-fb-row { display: flex !important; gap: 4px !important; }
@@ -746,11 +787,11 @@ function injectStyles() {
       padding: 5px 0 !important; border-radius: 12px !important; border: none !important;
       cursor: pointer !important; color: #fff !important; font-family: -apple-system, sans-serif !important;
     }
-    .snow-we-fb-btn.ok { background: #059669 !important; }
-    .snow-we-fb-btn.ng { background: #DC2626 !important; }
+    .snow-we-fb-btn.ok { background: var(--sw-ok) !important; }
+    .snow-we-fb-btn.ng { background: var(--sw-ng) !important; }
     .snow-we-fb-reason {
-      color: #c7d2fe !important; font-size: 10px !important; font-family: -apple-system, sans-serif !important;
-      padding: 2px 2px 4px !important; border-bottom: 1px solid #3730a3 !important; margin-bottom: 2px !important;
+      color: var(--sw-ink-text-2) !important; font-size: 10px !important; font-family: -apple-system, sans-serif !important;
+      padding: 2px 2px 4px !important; border-bottom: 1px solid var(--sw-ink-line) !important; margin-bottom: 2px !important;
       line-height: 1.4 !important; max-width: 200px !important; word-break: break-all !important;
     }
     @keyframes snow-we-pulse {
@@ -760,16 +801,16 @@ function injectStyles() {
 
     /* 追加ボタンのハイライト */
     .snow-we-btn-highlight {
-      outline: 3px solid #6366F1 !important;
+      outline: 3px solid var(--sw-accent) !important;
       outline-offset: 3px !important;
-      box-shadow: 0 0 10px rgba(99,102,241,0.7) !important;
+      box-shadow: 0 0 10px rgba(75,68,168,0.5) !important;
       animation: snow-we-pulse 1s ease-in-out infinite !important;
       position: relative !important;
       z-index: 9999 !important;
     }
     .snow-we-btn-tip {
       position: absolute !important;
-      background: #6366F1 !important;
+      background: var(--sw-accent) !important;
       color: #fff !important;
       font-size: 10px !important;
       font-weight: 700 !important;
@@ -960,7 +1001,7 @@ function highlightAddButton(cardEl) {
   if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
   const tip = document.createElement('span');
   tip.className = 'snow-we-btn-tip';
-  tip.textContent = '👆 ここをクリック';
+  tip.textContent = 'ここをクリック';
   btn.appendChild(tip);
 
   // 5分後に自動解除（追加ボタンをクリックしたら即解除）
@@ -1765,7 +1806,7 @@ window.addEventListener('snowwe:request', e => {
             path: `${describeBodyShape(body)} / ${describeDigitRuns(body)}`,
           });
           try {
-            showAutoStatus('⚠️ 一括送信を検知しましたが、対象を特定できませんでした', 12000);
+            showAutoStatus('一括送信を検知しましたが、対象を特定できませんでした', 12000);
           } catch (_) {}
         }, 20 * 1000);
         return;
@@ -1896,7 +1937,7 @@ window.addEventListener('snowwe:request', e => {
       reportRecordFailure('送信は検知できたが候補者を特定できない');
       try {
         showAutoStatus(
-          '⚠️ この送信は記録されませんでした（候補者を特定できていません）。'
+          'この送信は記録されませんでした（候補者を特定できていません）。'
           + '管理者に、いまの画面と操作手順を伝えてください',
           12000,
         );
@@ -2019,9 +2060,9 @@ const UNSURE_CANDIDATE_REMARK = '続けての送信で候補者を確かめら�
 function recordedMessage(info, recruiter, uncertain) {
   const who = [info && info.company, info && info.age ? `${String(info.age).replace(/[歳才]/g, '')}歳` : '']
     .filter(Boolean).join('・');
-  if (uncertain) return `⚠️ 記録しましたが、候補者を確かめられませんでした${who ? `（${who}）` : ''}`;
-  if (!recruiter) return `⚠️ 記録しましたが、担当者名が空です${who ? `（${who}）` : ''}`;
-  return `✅ 記録しました（${recruiter}${who ? `・${who}` : ''}）`;
+  if (uncertain) return `記録しましたが、候補者を確かめられませんでした${who ? `（${who}）` : ''}`;
+  if (!recruiter) return `記録しましたが、担当者名が空です${who ? `（${who}）` : ''}`;
+  return `記録しました（${recruiter}${who ? `・${who}` : ''}）`;
 }
 
 // 2つの時刻（ミリ秒）が、この PC の時計で同じ日か
@@ -2162,7 +2203,7 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
     if (!sharedRecruiter) {
       console.warn('[Snow-we] 担当者名を特定できないまま記録します（要確認）:', candidateId, info.company || '');
       try {
-        showAutoStatus('⚠️ 担当者名が未設定です。設定タブで担当者名を保存してください（このままだと担当者不明で記録されます）', 8000);
+        showAutoStatus('担当者名が未設定です。設定タブで担当者名を保存してください（このままだと担当者不明で記録されます）', 8000);
       } catch (_) {}
     }
     const supabasePayload = {
@@ -2296,7 +2337,7 @@ async function _resendUnsentRecordsInner() {
   const sent = list.length - remaining.length;
   if (sent > 0) {
     console.log(`[Snow-we] 未送信だった記録 ${sent}件を再送しました`);
-    try { showAutoStatus(`✅ 記録できていなかった${sent}件を送信しました`, 6000); } catch (_) {}
+    try { showAutoStatus(`記録できていなかった${sent}件を送信しました`, 6000); } catch (_) {}
   }
 }
 
@@ -3454,7 +3495,7 @@ document.addEventListener('click', e => {
         }
         try {
           showAutoStatus(
-            `⚠️ 「${textCore}」は記録対象として認識できていません。`
+            `「${textCore}」は記録対象として認識できていません。`
             + `この画面から送ったスカウトは記録されません。管理者にこの文言を伝えてください`,
             12000,
           );
@@ -3949,7 +3990,7 @@ document.addEventListener('click', e => {
       reportRecordFailure('送信ボタンは押されたが候補者を特定できない', { buttonText: textCore });
       try {
         showAutoStatus(
-          '⚠️ この送信は記録されませんでした（候補者を特定できていません）。'
+          'この送信は記録されませんでした（候補者を特定できていません）。'
           + '管理者に、いまの画面と操作手順を伝えてください',
           12000,
         );
@@ -4296,7 +4337,7 @@ async function snowweFindAndHighlightCandidate({ company, age, univ }) {
   // 部屋にいない）」等の理由で何秒粘っても見つからないため、短く切り上げて人手に委ねる
   // 方が体験として良い。あわせて、諦めた場合は画面に分かりやすく伝える（今までは
   // console.warnのみで、ユーザーからは「固まった」ようにしか見えなかった）
-  showAutoStatus(`🔍 ${core}さんを探しています...`);
+  showAutoStatus(`${core}さんを探しています...`);
   const deadline = Date.now() + 8000;
   for (;;) {
     const found = snowweFindCandidateButton({ strictVariants, core, wantAge, wantUniv });
@@ -4305,13 +4346,13 @@ async function snowweFindAndHighlightCandidate({ company, age, univ }) {
       btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
       let highlightTarget = btn;
       for (let i = 0; i < 4 && highlightTarget.parentElement; i++) highlightTarget = highlightTarget.parentElement;
-      highlightTarget.style.outline = '4px solid #f97316';
+      highlightTarget.style.outline = '4px solid var(--sw-accent)';
       highlightTarget.style.outlineOffset = '3px';
       setTimeout(() => {
         highlightTarget.style.outline = '';
         highlightTarget.style.outlineOffset = '';
       }, 8000);
-      showAutoStatus(`✅ ${core}さんを見つけました`, 3000);
+      showAutoStatus(`${core}さんを見つけました`, 3000);
 
       // 候補者詳細（レジュメ）画面まで自動で開く。startは会社名+年齢を含んでいた
       // 候補者情報側の要素（スカウトボタンとは別カラム）なので、これをクリックしても
@@ -4326,7 +4367,7 @@ async function snowweFindAndHighlightCandidate({ company, age, univ }) {
     }
     if (Date.now() >= deadline) {
       showAutoStatus(
-        `⚠️ ${core}さんを自動で見つけられませんでした。手動でスクロールして探してください`,
+        `${core}さんを自動で見つけられませんでした。手動でスクロールして探してください`,
         6000
       );
       return false;
@@ -4396,7 +4437,7 @@ async function loadAllCandidatesIntoDOM() {
     const countBefore = findCandidateCardsByPlatform().length;
     if (countBefore >= TARGET_COUNT) break; // 目標人数に達したら終了
 
-    showAutoStatus(`📥 さらに読み込み中... (${countBefore}人 読み込み済み)`);
+    showAutoStatus(`さらに読み込み中... (${countBefore}人 読み込み済み)`);
     await scrollToBottom();
 
     const btn = findLoadMoreBtn();
@@ -4449,7 +4490,7 @@ async function autoScreenCandidates() {
   if (initialCards.length === 0) return;
 
   injectStyles();
-  showAutoStatus('📥 候補者を全件読み込み中...');
+  showAutoStatus('候補者を全件読み込み中...');
 
   // 「さらに読み込む」を自動クリックして全候補者をDOMに展開
   await loadAllCandidatesIntoDOM();
@@ -4463,11 +4504,11 @@ async function autoScreenCandidates() {
     if (getComputedStyle(c.el).position === 'static') c.el.style.position = 'relative';
     const badge = document.createElement('div');
     badge.className = 'snow-we-badge batch checking';
-    badge.textContent = '🔍 判定中...';
+    badge.textContent = '判定中...';
     c.el.appendChild(badge);
   });
 
-  showAutoStatus(`🔍 ${cards.length}人を判定中...`);
+  showAutoStatus(`${cards.length}人を判定中...`);
 
   try {
     const results = await callBatchScreeningAPI(apiKey, cards, criteria, posReq, feedbacks, currentPosition, companyCriteria);
@@ -4478,9 +4519,9 @@ async function autoScreenCandidates() {
       const el = cards[i].el;
       el.querySelectorAll('.snow-we-badge').forEach(b => b.remove());
 
-      const [cls, text] = r.overall === 'OK' ? ['ok', '✅ スカウト候補']
-                        : r.overall === 'NG' ? ['ng', '❌ 見送り']
-                        : ['warn', '⚠️ 要確認'];
+      const [cls, text] = r.overall === 'OK' ? ['ok', 'スカウト候補']
+                        : r.overall === 'NG' ? ['ng', '見送り']
+                        : ['warn', '要確認'];
       setBatchBadge(el, cls, text, '', cards[i].summary?.substring(0, 200) || '', r.overall);
 
       // OK候補者の追加ボタンを光らせる
@@ -4492,14 +4533,14 @@ async function autoScreenCandidates() {
     const okCount   = results.filter(r => r.overall === 'OK').length;
     const ngCount   = results.filter(r => r.overall === 'NG').length;
     const warnCount = results.filter(r => r.overall === '要確認').length;
-    showAutoStatus(`✅ 判定完了 — ✅${okCount}人 ⚠️${warnCount}人 ❌${ngCount}人`, 6000);
+    showAutoStatus(`判定完了 — OK ${okCount}人・要確認 ${warnCount}人・NG ${ngCount}人`, 6000);
 
     // Bizreach: 仮想スクロールでバッジが消えないよう監視を開始
     if (getPlatform() === 'bizreach') startBizreachBadgeObserver();
 
   } catch (e) {
     cards.forEach(c => c.el.querySelectorAll('.snow-we-badge').forEach(b => b.remove()));
-    showAutoStatus(`❌ 判定エラー: ${e.message}`, 5000);
+    showAutoStatus(`判定エラー: ${e.message}`, 5000);
   }
 }
 
@@ -4511,7 +4552,7 @@ function showAutoStatus(message, autoDismissMs) {
     el.id = 'snow-we-auto-status';
     el.style.cssText = `
       position: fixed; bottom: 20px; right: 20px; z-index: 2147483647;
-      background: #1e1b4b; color: #fff; font-size: 13px; font-weight: 600;
+      background: var(--sw-ink); color: #fff; font-size: 13px; font-weight: 600;
       padding: 10px 18px; border-radius: 24px;
       box-shadow: 0 4px 16px rgba(0,0,0,0.35);
       font-family: -apple-system, sans-serif;
@@ -4540,7 +4581,7 @@ function showPreviousResultsBanner(progress) {
   const banner = document.createElement('div');
   banner.id = 'snow-we-results-banner';
   banner.style.cssText = `position:fixed;top:0;left:0;right:0;z-index:2147483647;background:rgba(30,30,30,0.92);color:#fff;padding:8px 16px;font-size:12px;font-family:-apple-system,sans-serif;display:flex;align-items:center;gap:16px;box-shadow:0 2px 8px rgba(0,0,0,0.3);`;
-  banner.innerHTML = `<span style="font-weight:600;">📊 前ページまでの選定結果 (${total}人判定)</span><span>✅ OK: <b>${ok}人</b></span><span>❌ NG: <b>${ng}人</b></span><span>⚠️ 要確認: <b>${pending}人</b></span><button onclick="this.parentElement.remove()" style="margin-left:auto;background:none;border:none;color:#aaa;cursor:pointer;font-size:16px;">×</button>`;
+  banner.innerHTML = `<span style="font-weight:600;">前ページまでの選定結果 (${total}人判定)</span><span>OK: <b>${ok}人</b></span><span>NG: <b>${ng}人</b></span><span>要確認: <b>${pending}人</b></span><button onclick="this.parentElement.remove()" style="margin-left:auto;background:none;border:none;color:#aaa;cursor:pointer;font-size:16px;">×</button>`;
   document.body.appendChild(banner);
 }
 
@@ -4670,7 +4711,7 @@ ${candidateList}
 
   const allResults = [];
   for (let i = 0; i < cards.length; i += CHUNK) {
-    if (i > 0) showAutoStatus(`🔍 判定中... (${i}/${cards.length}人完了)`);
+    if (i > 0) showAutoStatus(`判定中... (${i}/${cards.length}人完了)`);
     const chunk = cards.slice(i, i + CHUNK);
     const chunkResults = await callChunk(chunk, i);
     allResults.push(...chunkResults);
@@ -4700,13 +4741,13 @@ async function triggerAutoAdd() {
       stored = await chrome.storage.local.get(['apiKey', 'screeningCriteria', 'currentPosition', 'gasSettings', 'recruiterName']);
     } catch (e) {
       console.warn('[Snow-we] triggerAutoAdd: ストレージ読み込みエラー', e.message);
-      showAutoStatus('⚠️ 拡張機能が再起動されました。ページをリロードして再度ボタンを押してください。', 10000);
+      showAutoStatus('拡張機能が再起動されました。ページをリロードして再度ボタンを押してください。', 10000);
       _triggerAutoAddLock = false;
       return;
     }
     const key = (stored.apiKey || '').replace(/[^\x21-\x7E]/g, '').trim();
     if (!key || key.length < 20) {
-      showAutoStatus('⚙️設定タブでAPIキーを保存してください', 4000);
+      showAutoStatus('設定タブでAPIキーを保存してください', 4000);
       await saveAutoAddProgress({ running: false });
       return;
     }
@@ -4716,7 +4757,7 @@ async function triggerAutoAdd() {
     // 無条件に記録するため、その回だけ丸ごと集計から漏れる。開始前に止めて設定を促す
     const recruiterCheck = (stored.gasSettings && stored.gasSettings.recruiter) || stored.recruiterName || _cachedRecruiterName || '';
     if (!recruiterCheck) {
-      showAutoStatus('⚙️設定タブで担当者名を保存してください（未設定のまま実行すると記録が担当者不明になります）', 6000);
+      showAutoStatus('設定タブで担当者名を保存してください（未設定のまま実行すると記録が担当者不明になります）', 6000);
       await saveAutoAddProgress({ running: false });
       _triggerAutoAddLock = false;
       return;
@@ -4732,7 +4773,7 @@ async function triggerAutoAdd() {
   // AMBI: per_pageリダイレクトは検討リストページに誤遷移するため削除
   // 現在表示中の候補者のみを処理する
 
-  showAutoStatus('📥 読み込み中...');
+  showAutoStatus('読み込み中...');
 
   // ページをまたいで処理するため、進捗をストレージで管理（バッジ消去前に確認）
   const progress = await loadAutoAddProgress();
@@ -4758,7 +4799,7 @@ async function triggerAutoAdd() {
   console.log('[Snow-we] triggerAutoAdd cards found:', cards.length, 'platform:', _platform, 'url:', location.href);
   if (cards.length === 0) {
     console.warn('[Snow-we] カードが見つかりません。platform=' + _platform + ' hostname=' + location.hostname);
-    showAutoStatus('❌ 候補者が見つかりません。一覧ページで実行してください。', 4000);
+    showAutoStatus('候補者が見つかりません。一覧ページで実行してください。', 4000);
     await saveAutoAddProgress({ running: false });
     return;
   }
@@ -4807,7 +4848,7 @@ async function triggerAutoAdd() {
   const batchSizeBefore = batchProcessed.size; // 今バッチ開始時点の処理済み数（Bizreach無限ループ検出用）
   for (let i = 0; i < cards.length; i++) {
     const { el, text: cardText } = cards[i];
-    showAutoStatus(`📥 ${i + 1}/${cards.length}人 プロフィール取得中...`);
+    showAutoStatus(`${i + 1}/${cards.length}人 プロフィール取得中...`);
 
     // Bizreach の仮想スクロール内では scrollIntoView が viewport と競合するためスキップ
     if (getPlatform() !== 'bizreach') {
@@ -4844,7 +4885,7 @@ async function triggerAutoAdd() {
       }
     }
 
-    setBatchBadge(el, 'checking', '📥 取得中...');
+    setBatchBadge(el, 'checking', '取得中...');
     let profileText = cardText;
     try { profileText = await getFullProfile(el, cardText); } catch (_) {}
 
@@ -4872,7 +4913,7 @@ async function triggerAutoAdd() {
 
     // 年収チェック：IT閾値を下回る場合は即NG確定
     if (checkIncomeNG(profileText)) {
-      setBatchBadge(el, 'ng', '❌ 見送り', '年収基準未満', profileText.substring(0, 200), 'NG');
+      setBatchBadge(el, 'ng', '見送り', '年収基準未満', profileText.substring(0, 200), 'NG');
       ngCount++; totalProcessed++;
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       continue;
@@ -4880,7 +4921,7 @@ async function triggerAutoAdd() {
 
     // 短期在籍チェック：過去職歴に2年未満の在籍がある場合は即NG確定
     if (checkShortTenureNG(profileText)) {
-      setBatchBadge(el, 'ng', '❌ 見送り(短期在籍)', '短期在籍あり', profileText.substring(0, 200), 'NG');
+      setBatchBadge(el, 'ng', '見送り(短期在籍)', '短期在籍あり', profileText.substring(0, 200), 'NG');
       ngCount++; totalProcessed++;
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       continue;
@@ -4891,7 +4932,7 @@ async function triggerAutoAdd() {
     // 確定NG条件と同様に判定前の決定的チェックとして弾く）
     const excludedCareer = checkExcludedCareerNG(profileText);
     if (excludedCareer) {
-      setBatchBadge(el, 'ng', '❌ 見送り(除外対象)', `除外対象: ${excludedCareer}`, profileText.substring(0, 200), 'NG');
+      setBatchBadge(el, 'ng', '見送り(除外対象)', `除外対象: ${excludedCareer}`, profileText.substring(0, 200), 'NG');
       ngCount++; totalProcessed++;
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       continue;
@@ -4903,14 +4944,14 @@ async function triggerAutoAdd() {
       console.log('[Snow-we] doda X 転職意向: 問題なし（or 情報なし）→ AI判定へ');
     }
     if (intentResult === 'ng') {
-      setBatchBadge(el, 'ng', '❌ 見送り(転職意向なし)', '転職に興味がない', profileText.substring(0, 200), 'NG');
+      setBatchBadge(el, 'ng', '見送り(転職意向なし)', '転職に興味がない', profileText.substring(0, 200), 'NG');
       ngCount++; totalProcessed++;
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       continue;
     }
     // ─── AI判定（1人ずつ）───
-    setBatchBadge(el, 'checking', '🤖 判定中...');
-    showAutoStatus(`🤖 判定中 (${totalProcessed + 1}人目)... ✅${addedCount}人追加`);
+    setBatchBadge(el, 'checking', '判定中...');
+    showAutoStatus(`判定中 (${totalProcessed + 1}人目)... ${addedCount}人追加`);
     let overall, judgeReason, judgeConfidence;
     try {
       const result = await judgeSingleCandidate(apiKey, profileText, criteria);
@@ -4919,7 +4960,7 @@ async function triggerAutoAdd() {
       judgeConfidence = result.confidence ?? null;
     } catch (err) {
       console.error('[Snow-we] judgeSingleCandidate error:', err);
-      setBatchBadge(el, 'warn', `⚠️ 判定失敗: ${(err.message || '').slice(0, 30)}`);
+      setBatchBadge(el, 'warn', `判定失敗: ${(err.message || '').slice(0, 30)}`);
       totalProcessed++;
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       await sleep(500);
@@ -4932,9 +4973,9 @@ async function triggerAutoAdd() {
                    : overall === 'NG' ? 'ng'
                    : 'warn';
     const confLabel = judgeConfidence != null ? ` ${judgeConfidence}%` : '';
-    const badgeText = overall === 'OK' ? `✅ スカウト候補${confLabel}`
-                    : overall === 'NG' ? `❌ 見送り${confLabel}`
-                    : `⚠️ 要確認${confLabel}`;
+    const badgeText = overall === 'OK' ? `スカウト候補${confLabel}`
+                    : overall === 'NG' ? `見送り${confLabel}`
+                    : `要確認${confLabel}`;
     const tooltipText = isLowConfidence
       ? `[低確信度] ${judgeReason}`
       : judgeReason;
@@ -5053,7 +5094,7 @@ async function triggerAutoAdd() {
     if (scrolled && newlyProcessedThisBatch === 0) {
       console.log(`[Snow-we] Bizreach: 今バッチ新規処理ゼロ → 全${totalProcessed}人完了`);
       sessionStorage.removeItem(BATCH_SESSION_KEY);
-      showAutoStatus(`🤖 完了！ ✅${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
+      showAutoStatus(`完了！ ${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
       await saveAutoAddProgress({ running: false });
       // 夜間自動実行中は「このURL(箱)は完了」を背景スクリプトに通知しないと、
       // 次のURLへ進まずこのタブが放置され、他プラットフォームと違って
@@ -5065,7 +5106,7 @@ async function triggerAutoAdd() {
 
     if (scrolled) {
       await sleep(800); // Angular CDKのレンダリング完了を待つ
-      showAutoStatus(`🤖 次の候補者を処理中... (累計✅${addedCount}人追加)`);
+      showAutoStatus(`次の候補者を処理中... (累計 ${addedCount}人追加)`);
       await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
       await triggerAutoAdd();
       return;
@@ -5073,7 +5114,7 @@ async function triggerAutoAdd() {
 
     // スクロールしても変化なし＝全候補者処理完了
     sessionStorage.removeItem(BATCH_SESSION_KEY);
-    showAutoStatus(`🤖 完了！ ✅${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
+    showAutoStatus(`完了！ ${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
     await saveAutoAddProgress({ running: false });
     if (_isAutoRunMode && _isAutoRunMode !== 'list-inner') { chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {}); }
     _isAutoRunMode = false;
@@ -5097,7 +5138,7 @@ async function triggerAutoAdd() {
   if (nextPage && _isAutoRunMode) {
     _autoRunPageCount++;
     if (_autoRunPageCount >= _autoRunMaxPages) {
-      showAutoStatus(`🌙 自動実行: ${_autoRunMaxPages}ページ完了 ✅${addedCount}人追加`, 3000);
+      showAutoStatus(`自動実行: ${_autoRunMaxPages}ページ完了 ${addedCount}人追加`, 3000);
       await saveAutoAddProgress({ running: false });
       if (_isAutoRunMode !== 'list-inner') {
         chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {});
@@ -5108,7 +5149,7 @@ async function triggerAutoAdd() {
   }
 
   if (nextPage) {
-    showAutoStatus(`🤖 次ページへ移動中... (累計✅${addedCount}人追加)`);
+    showAutoStatus(`次ページへ移動中... (累計 ${addedCount}人追加)`);
     // running:true で保存 → 次ページのロード時に isFreshStart=false になる
     await saveAutoAddProgress({ added: addedCount, processed: totalProcessed, running: true, ts: Date.now(), verdicts: { ok: okCount, ng: ngCount, pending: pendingCount } });
     try {
@@ -5143,7 +5184,7 @@ async function triggerAutoAdd() {
     for (let w = 0; w < 40; w++) {
       await sleep(250);
       if (location.href !== prevUrl) {
-        showAutoStatus(`🤖 次ページ読込中... (累計✅${addedCount}人追加)`);
+        showAutoStatus(`次ページ読込中... (累計 ${addedCount}人追加)`);
         await sleep(2500);
         try { sessionStorage.removeItem('snowWeAutoAdd'); } catch (_) {}
         await triggerAutoAdd();
@@ -5152,7 +5193,7 @@ async function triggerAutoAdd() {
       const fp = getCardFingerprint();
       if (fp && fp !== prevFingerprint) {
         console.log('[Snow-we] 次ページ: DOM内容変化検出（URL変化なしSPA）');
-        showAutoStatus(`🤖 次ページ読込中... (累計✅${addedCount}人追加)`);
+        showAutoStatus(`次ページ読込中... (累計 ${addedCount}人追加)`);
         await sleep(2000);
         await triggerAutoAdd();
         return;
@@ -5164,7 +5205,7 @@ async function triggerAutoAdd() {
     if (_isAutoRunMode && _isAutoRunMode !== 'list-inner') { chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {}); }
     _isAutoRunMode = false;
   } else {
-    showAutoStatus(`🤖 完了！ ✅${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
+    showAutoStatus(`完了！ ${addedCount}人を検討リストに追加 (全${totalProcessed}人中)`, 8000);
     await saveAutoAddProgress({ running: false });
     if (_isAutoRunMode && _isAutoRunMode !== 'list-inner') { chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {}); }
     _isAutoRunMode = false;
@@ -5202,7 +5243,7 @@ async function autoRunListPage(request) {
     const currentButtons = findShowButtons();
     if (i >= currentButtons.length) break;
 
-    showAutoStatus(`🌙 自動実行 (${urlIndex+1}/${totalUrls}): 条件${i+1}/${total} 処理中...`);
+    showAutoStatus(`自動実行 (${urlIndex+1}/${totalUrls}): 条件${i+1}/${total} 処理中...`);
     currentButtons[i].click();
 
     // 候補者カードが出るまで待つ
@@ -5233,7 +5274,7 @@ async function autoRunListPage(request) {
     await sleep(500);
   }
 
-  showAutoStatus(`🌙 自動実行完了: ${total}条件処理済み (${urlIndex+1}/${totalUrls})`, 6000);
+  showAutoStatus(`自動実行完了: ${total}条件処理済み (${urlIndex+1}/${totalUrls})`, 6000);
   _isAutoRunMode = false;
   chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {});
 }
@@ -5293,7 +5334,7 @@ async function autoRunBizreachListPage(request) {
 
     const tab = currentTabs[i];
     const tabLabel = (tab.textContent || '').replace(/[×✕\xd7×]/g, '').trim().substring(0, 20);
-    showAutoStatus(`🌙 自動実行 (${urlIndex+1}/${totalUrls}): 「${tabLabel}」${i+1}/${tabs.length}`);
+    showAutoStatus(`自動実行 (${urlIndex+1}/${totalUrls}): 「${tabLabel}」${i+1}/${tabs.length}`);
 
     // ×(close)ボタン以外の部分をクリック
     const closeBtn = tab.querySelector('[aria-label*="削除"], [aria-label*="close"], [class*="close"], [class*="Close"], [class*="delete"]');
@@ -5334,7 +5375,7 @@ async function autoRunBizreachListPage(request) {
     await sleep(1000);
   }
 
-  showAutoStatus(`🌙 自動実行完了: ${tabs.length}条件処理済み (${urlIndex+1}/${totalUrls})`, 6000);
+  showAutoStatus(`自動実行完了: ${tabs.length}条件処理済み (${urlIndex+1}/${totalUrls})`, 6000);
   _isAutoRunMode = false;
   chrome.runtime.sendMessage({ type: 'autoRunComplete', slotId: _autoRunSlotId }).catch(() => {});
 }
@@ -6769,15 +6810,15 @@ function showFeedbackPopup(badgeEl) {
 
   const popup = document.createElement('div');
   popup.className = 'snow-we-fb-popup';
-  const reasonHtml = reason ? `<div class="snow-we-fb-reason">💭 ${escapeHtml(reason)}</div>` : '';
+  const reasonHtml = reason ? `<div class="snow-we-fb-reason">${escapeHtml(reason)}</div>` : '';
   popup.innerHTML = `${reasonHtml}<span>判定を訂正</span><div class="snow-we-fb-row"></div>`;
   const row = popup.querySelector('.snow-we-fb-row');
 
   const options = aiVerdict === 'OK'
-    ? [{ label: '❌ 実はNG', cls: 'ng', value: 'NG' }]
+    ? [{ label: '実はNG', cls: 'ng', value: 'NG' }]
     : aiVerdict === 'NG'
-    ? [{ label: '✅ 実はOK', cls: 'ok', value: 'OK' }]
-    : [{ label: '✅ OK', cls: 'ok', value: 'OK' }, { label: '❌ NG', cls: 'ng', value: 'NG' }];
+    ? [{ label: '実はOK', cls: 'ok', value: 'OK' }]
+    : [{ label: 'OK', cls: 'ok', value: 'OK' }, { label: 'NG', cls: 'ng', value: 'NG' }];
 
   options.forEach(({ label, cls, value }) => {
     const btn = document.createElement('button');
@@ -7429,12 +7470,12 @@ async function runDetailPanelJudge() {
   badge.id = 'snow-we-detail-badge';
   badge.style.cssText = `
     position:fixed;bottom:80px;right:12px;z-index:2147483647;
-    background:#1e293b;color:#e2e8f0;padding:8px 14px;border-radius:8px;
+    background:var(--sw-ink);color:#fff;padding:8px 14px;border-radius:8px;
     font-size:12px;font-family:sans-serif;box-shadow:0 2px 12px rgba(0,0,0,0.35);
-    display:flex;align-items:center;gap:6px;border:1px solid #334155;
+    display:flex;align-items:center;gap:8px;border:1px solid var(--sw-ink-line);
     max-width:280px;
   `;
-  badge.innerHTML = '<span style="animation:spin 1s linear infinite;display:inline-block">⏳</span><span>AI判定中...</span>';
+  badge.innerHTML = '<span class="snowwe-spinner" aria-hidden="true"></span><span>AI判定中…</span>';
   document.body.appendChild(badge);
 
   try {
@@ -7452,21 +7493,17 @@ async function runDetailPanelJudge() {
     badge.remove();
     const resultBadge = document.createElement('div');
     resultBadge.id = 'snow-we-detail-badge';
-    const [bg, border, icon] = verdict === 'OK'
-      ? ['#052e16', '#166534', '✅']
-      : verdict === 'NG'
-      ? ['#450a0a', '#991b1b', '❌']
-      : ['#1c1917', '#78716c', '⚠️'];
+    const bar = verdict === 'OK' ? 'var(--sw-ok-fill)' : verdict === 'NG' ? 'var(--sw-ng-fill)' : 'var(--sw-warn-fill)';
     resultBadge.style.cssText = `
       position:fixed;bottom:80px;right:12px;z-index:2147483647;
-      background:${bg};color:#f1f5f9;padding:8px 14px;border-radius:8px;
+      background:var(--sw-ink);color:#fff;padding:8px 14px;border-radius:8px;
       font-size:12px;font-family:sans-serif;box-shadow:0 2px 12px rgba(0,0,0,0.35);
-      border:1px solid ${border};max-width:300px;cursor:pointer;
+      border:1px solid var(--sw-ink-line);border-left:4px solid ${bar};max-width:300px;cursor:pointer;
     `;
     const confText = confidence != null ? ` (${confidence}%)` : '';
     resultBadge.innerHTML = `
-      <div style="font-weight:600;margin-bottom:3px;">${icon} ${escapeHtml(verdict)}${confText}</div>
-      ${reason ? `<div style="font-size:11px;color:#94a3b8;">${escapeHtml(reason)}</div>` : ''}
+      <div style="font-weight:600;margin-bottom:3px;">${escapeHtml(verdict)}${confText}</div>
+      ${reason ? `<div style="font-size:11px;color:var(--sw-ink-text-2);">${escapeHtml(reason)}</div>` : ''}
     `;
     resultBadge.title = 'クリックで閉じる';
     resultBadge.addEventListener('click', () => resultBadge.remove());
@@ -7526,11 +7563,11 @@ async function showScoutedNoticeInPanel(panel) {
   notice.id = 'snow-we-scouted-notice';
   notice.style.cssText = `
     position:fixed;top:55px;right:12px;z-index:2147483647;
-    background:#1e3a5f;color:#bfdbfe;padding:6px 12px;border-radius:6px;
-    font-size:11px;font-family:sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.3);
-    border:1px solid #2563eb;cursor:pointer;
+    background:var(--sw-accent-soft);color:var(--sw-accent);padding:6px 12px;border-radius:6px;
+    font-size:12px;font-weight:600;font-family:sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.15);
+    border:1px solid var(--sw-accent-line);cursor:pointer;
   `;
-  notice.textContent = `📨 ${daysAgo === 0 ? '本日' : daysAgo + '日前'}にスカウト済み${matchRecord.position ? ' (' + matchRecord.position + ')' : ''}`;
+  notice.textContent = `${daysAgo === 0 ? '本日' : daysAgo + '日前'}にスカウト済み${matchRecord.position ? ' (' + matchRecord.position + ')' : ''}`;
   notice.title = 'クリックで閉じる';
   notice.addEventListener('click', () => notice.remove());
   document.body.appendChild(notice);
@@ -8621,7 +8658,7 @@ function diagnoseCurrentPage() {
   try {
     // 表示件数で打ち切ると、認識対象のボタンが一覧から溢れて「送信ボタンが無い」と
     // 誤判定する。実機で、作成画面の送信ボタンが14件目以降にあり、送信できる画面
-    // なのに⛔と出た。判定は全ボタンを見て行い、打ち切るのは表示だけにする。
+    // なのにと出た。判定は全ボタンを見て行い、打ち切るのは表示だけにする。
     // 認識対象（○）は必ず表示する
     const known = [];
     const others = [];
@@ -8716,7 +8753,7 @@ function diagnoseCurrentPage() {
     }
 
     // 送信画面を開く前の一覧でも押されるため、「まだ送信画面ではない」状態を
-    // 失敗と区別する。ここを分けないと、一覧を開くたびに⛔が出て狼少年になる
+    // 失敗と区別する。ここを分けないと、一覧を開くたびにが出て狼少年になる
     if (!canDetect) {
       if (hasStartBtn) {
         out.verdict = 'wait';
@@ -8730,7 +8767,7 @@ function diagnoseCurrentPage() {
       // 一括送信の経路は控えも詳細パネルも使わない。選ばれている人数で判断する。
       // doda X は1人でも一括送信の通信を通り、記録も選ばれた人から作るので、
       // 詳細パネルから候補者が取れていてもこちらを優先する。以前は一覧画面の
-      // 見えない下敷きから作った空の候補者で ✅ と出ていた
+      // 見えない下敷きから作った空の候補者で と出ていた
       if (platform === 'dodax' && id) {
         out.willRecordId = '';
         out.willRecordIdSource = '';
@@ -8783,7 +8820,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     (async () => {
       try {
         injectStyles();
-        showAutoStatus('📥 候補者を全件読み込み中...');
+        showAutoStatus('候補者を全件読み込み中...');
         await loadAllCandidatesIntoDOM();
         const cards = extractAllCandidateCards();
         cards.forEach(c => {
@@ -8791,7 +8828,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           c.el.classList.add('snow-we-selected');
           const badge = document.createElement('div');
           badge.className = 'snow-we-badge checking';
-          badge.textContent = '🔍 判定中...';
+          badge.textContent = '判定中...';
           c.el.appendChild(badge);
         });
         sendResponse({ success: true, cards: cards.map(c => ({ summary: c.summary, age: c.age, incomeText: c.incomeText, text: c.text.substring(0, 900) })) });
@@ -8809,9 +8846,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (!cards[i]) return;
         const el = cards[i].el;
         el.querySelectorAll('.snow-we-badge').forEach(b => b.remove());
-        const [cls, text] = r.overall === 'OK' ? ['ok', '✅ スカウト推奨']
-                          : r.overall === 'NG' ? ['ng', '❌ 見送り']
-                          : ['warn', '⚠️ 要確認'];
+        const [cls, text] = r.overall === 'OK' ? ['ok', 'スカウト推奨']
+                          : r.overall === 'NG' ? ['ng', '見送り']
+                          : ['warn', '要確認'];
         setBatchBadge(el, cls, text, r.reason || '', cards[i]?.summary?.substring(0, 200) || '', r.overall);
       });
       // Bizreach: 仮想スクロールでバッジが消えないよう監視を開始
@@ -8824,13 +8861,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'showBadgeChecking') {
     injectStyles();
-    showBadge('checking', '🔍 判定中...');
+    showBadge('checking', '判定中...');
     sendResponse({ success: true });
   }
 
   if (request.action === 'showBadgeResult') {
-    const map = { OK: ['ok', '✅ スカウト推奨'], NG: ['ng', '❌ 見送り'], '要確認': ['warn', '⚠️ 要確認'] };
-    const [cls, text] = map[request.overall] || ['warn', '⚠️ 要確認'];
+    const map = { OK: ['ok', 'スカウト推奨'], NG: ['ng', '見送り'], '要確認': ['warn', '要確認'] };
+    const [cls, text] = map[request.overall] || ['warn', '要確認'];
     showBadge(cls, text, request.reason || '', request.profileSummary || '', request.overall || '');
     sendResponse({ success: true });
   }
@@ -8986,7 +9023,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     _autoRunMaxPages = request.maxPages || 2;
     _autoRunSlotId = request.slotId ?? 0;
     console.log(`[Snow-we] 夜間自動実行開始 スロット${_autoRunSlotId} (最大${_autoRunMaxPages}ページ, ${request.urlIndex + 1}/${request.totalUrls})`);
-    showAutoStatus(`🌙 自動実行中... (${request.urlIndex + 1}/${request.totalUrls}件目)`);
+    showAutoStatus(`自動実行中... (${request.urlIndex + 1}/${request.totalUrls}件目)`);
     // doda-X 検索条件リストページは専用処理
     if (location.href.includes('search_list')) {
       autoRunListPage(request).catch(e => console.error('[Snow-we] リスト自動実行エラー:', e?.message));
