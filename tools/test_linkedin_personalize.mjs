@@ -108,11 +108,11 @@ test('ほかの断りの言い回しも止める', () => {
   ]) assert.equal(checkPersonalizedLine(t).ok, false, t);
 });
 
-test('画面の説明に求人名と次にすることが入る', () => {
-  const m = describePersonalizeSkip('関係がありません', '3DCGアーティスト');
-  assert.match(m, /3DCGアーティスト/);
-  assert.match(m, /求人の選択/);
+test('画面の説明に、次にすること（プロフィールを開く）が入る', () => {
+  const m = describePersonalizeSkip('職歴の記載がありません');
+  assert.match(m, /職歴の記載がありません/);
   assert.match(m, /プロフィール/);
+  assert.doesNotMatch(m, /求人/);
 });
 
 console.log(`\n${passed} passed`);

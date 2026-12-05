@@ -555,7 +555,7 @@ $('copy-btn').addEventListener('click', () => {
 $('copy-template-btn').addEventListener('click', async () => {
   const btn = $('copy-template-btn');
   const personalized = $('result-text').textContent.trim();
-  const positionName = $('position-select').value;
+  const positionName = await getPositionForGenerate();
 
   btn.disabled = true;
   btn.textContent = '文面を作成中...';
@@ -755,34 +755,18 @@ async function runGenerate() {
     return;
   }
 
-  // 選択中のポジション情報を取得
-  const positionName = $('position-select').value || '';
-  let positionDescription = '';
-  if (positionName) {
-    try {
-      const r2 = await chrome.storage.local.get(['gasSettings']);
-      const gas2 = r2.gasSettings || {};
-      const posUrl = gas2.positionUrl || gas2.url || gas2.dbUrl;
-      if (posUrl) {
-        const posRes = await fetch(posUrl, {
-          method: 'POST',
-          body: JSON.stringify({ secret: gas2.secret || 'snowwe2024', action: 'getPositionRequirements', position: positionName }),
-        });
-        if (posRes.ok) {
-          const posData = await posRes.json();
-          positionDescription = posData.requirements || '';
-        }
-      }
-    } catch (_) {}
-  }
-
+  // パーソナライズ文は、候補者の経歴だけから作る。求人（ポジション）は渡さない。
+  // 経歴をほめる1文は、どの求人で送るかに関係なく同じでよい。求人名は前後の
+  // 定型文（スカウト文面）に入る。以前は求人を渡しており、選んだ覚えのない求人
+  // （隠れた選択欄の先頭）が渡されて、AIが「3DCGアーティスト職に関連する実績が
+  // ないため作成できません」と断る事故が実機で起きた
   setStatus('generate', 'loading', `パーソナライズ文を生成中... (取得: ${(profileData.profileText || '').length}文字)`);
 
   try {
-    const result = await generatePersonalizedLine(apiKey, profileData.profileText, positionName, positionDescription);
+    const result = await generatePersonalizedLine(apiKey, profileData.profileText);
     $('result-text').textContent = result;
     $('result-section').style.display = 'block';
-    setStatus('generate', 'success', '生成完了 — コピーしてテンプレ冒頭に貼り付けてください');
+    setStatus('generate', 'success', '生成完了（候補者の経歴から作成） — コピーしてテンプレ冒頭に貼り付けてください');
   } catch (e) {
     // 前の候補者で作った文が残っていると、それをコピーしてしまうので消す
     $('result-text').textContent = '';
@@ -793,21 +777,15 @@ async function runGenerate() {
   $('generate-btn').disabled = false;
 }
 
-async function generatePersonalizedLine(apiKey, profileText, positionName = '', positionDescription = '') {
+async function generatePersonalizedLine(apiKey, profileText) {
   apiKey = sanitizeApiKey(apiKey);
-
-  const positionSection = positionName ? `
-【応募ポジション】
-名称: ${positionName}
-${positionDescription ? `募集要件:\n${positionDescription.substring(0, 800)}` : ''}
-` : '';
 
   const prompt = `あなたはハイクラスコンサル転職エージェントのアシスタントです。
 
 以下の候補者プロフィールを読んで、スカウトメールに挿入するパーソナライズ文を1文で作成してください。
 
 【挿入位置】
-直前：「この度、貴方様のご経歴を拝見し、${splitPositionLabel(positionName).company ? splitPositionLabel(positionName).company + 'の' : ''}「${splitPositionLabel(positionName).position || '〇〇'}」のポジションに高い親和性を感じ、ご連絡いたしました。」
+直前：「この度、貴方様のご経歴を拝見し、「〇〇」のポジションに高い親和性を感じ、ご連絡いたしました。」（〇〇には求人名が入る。この文では求人に触れず、候補者の経歴だけを書くこと）
 直後：「当方の経験上、面接次第ではありますが、かなり高い確度で本ポジションにてオファーが出ると感じます。」
 
 【最優先】プロフィールに数値で語れる実績（売上・予算達成率・前年比・受賞歴・マネジメント人数・取扱件数・登壇実績等）が書かれている場合は、必ずそれを具体的に盛り込むこと。抽象的な形容（「豊富な経験」「幅広く活躍」等）だけで済ませず、数字や固有の実績を優先する。数値の記載が無い場合のみ、職種・役割の具体性で補う。
@@ -838,9 +816,7 @@ ${positionDescription ? `募集要件:\n${positionDescription.substring(0, 800)}
 - 出力は1文のみ。それ以外は何も書かないこと
 
 【作れないとき】
-次のどちらかに当てはまるときだけは、パーソナライズ文を作らず、「${PERSONALIZE_SKIP_MARK}」で始めて、その後に理由を1文で書くこと（この場合だけは上のルールに従わなくてよい）。
-- プロフィールに職歴・経験の情報がほとんど無く、経歴を作り話しないと書けない
-- 応募ポジションと候補者の経歴がまったく関係しない（例: 営業職の経歴の人に3DCGアーティストの求人）
+プロフィールに職歴・経験の情報がほとんど無く、経歴を作り話しないと書けないときだけは、パーソナライズ文を作らず、「${PERSONALIZE_SKIP_MARK}」で始めて、その後に理由を1文で書くこと（この場合だけは上のルールに従わなくてよい）。
 経歴を作り話したり、断りの文やお詫びをパーソナライズ文の形で書いたりしてはいけない。
 
 【候補者プロフィール】
@@ -863,7 +839,7 @@ ${profileText}`;
   // （personalize-guard.js）。実機で、断りの文がそのまま結果欄に入っていた
   const checked = checkPersonalizedLine(cleaned);
   if (!checked.ok) {
-    const err = new Error(describePersonalizeSkip(checked.reason, positionName));
+    const err = new Error(describePersonalizeSkip(checked.reason));
     err.personalizeSkipped = true;
     throw err;
   }
@@ -1271,11 +1247,11 @@ function renderSuggestion(result) {
     container.appendChild(card);
 
     // 提案されたポジションのスカウト文面を、その場で作ってコピーする。
-    // パーソナライズ文は毎回生成し直す（生成プロンプトにポジション名が入るため、
-    // 別のポジションで作った文をそのまま使い回すと噛み合わないことがある）
+    // パーソナライズ文は経歴だけから作るので求人に関係しないが、いま開いている
+    // 候補者の文であることを確実にするため、毎回作り直す
     const tmplBtn = card.querySelector('.scout-template-btn');
     tmplBtn.addEventListener('click', async () => {
-      applySelectedPosition(s.position);
+      await applySelectedPosition(s.position, { forGenerate: true });
       tmplBtn.disabled = true;
       tmplBtn.textContent = 'パーソナライズ文を生成中...';
       try {
@@ -1298,8 +1274,8 @@ function renderSuggestion(result) {
       }, 3000);
     });
 
-    card.querySelector('.use-position-btn').addEventListener('click', () => {
-      applySelectedPosition(s.position);
+    card.querySelector('.use-position-btn').addEventListener('click', async () => {
+      await applySelectedPosition(s.position, { forGenerate: true });
       document.querySelectorAll('.tab-btn')[0].click();
       const existing = $('result-text').textContent.trim();
       if (!existing) runGenerate();
@@ -1341,13 +1317,48 @@ function renderSuggestDiagnostics(container) {
   container.appendChild(el);
 }
 
+// 文生成に使う求人。
+//
+// 以前は隠れた選択欄（#position-select、display:none で画面に出ていない）の値を
+// そのまま使っていた。この欄は誰も操作できないのに、何も選んでいなければブラウザが
+// 「一覧の先頭の求人」を選択中として返し、昔のポジション提案で選ばれた求人も
+// 残り続ける。実機で、求人を選んでいないのに「3DCGアーティスト」向けとして生成され、
+// AIが「3DCGアーティスト職に関連する実績の記載がないため作成できません」と返していた。
+//
+// いまは「ポジション提案」タブで人がボタン（このポジションで生成／スカウト文面をコピー）を
+// 押したときだけ覚え、しかもそのときと同じ候補者の画面（同じURL）にいる間だけ使う。
+// 別の候補者に移ったら求人の指定なしで作る
+let _positionForGenerate = null; // { name, url }
+
+async function currentTabUrl() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return (tab && tab.url) || '';
+  } catch (_) { return ''; }
+}
+
+async function rememberPositionForGenerate(name) {
+  _positionForGenerate = name ? { name, url: await currentTabUrl() } : null;
+}
+
+async function getPositionForGenerate() {
+  if (!_positionForGenerate) return '';
+  const url = await currentTabUrl();
+  if (_positionForGenerate.url && url && _positionForGenerate.url !== url) {
+    _positionForGenerate = null; // 別の候補者に移った
+    return '';
+  }
+  return _positionForGenerate.name;
+}
+
 // 提案されたポジションを選択状態にする。
 // selectへの代入ではchangeイベントが発火しないため、ドロップダウン用に登録した
 // 保存処理が走らず、currentPosition（ページ側のインジケーターや記録が見ている値）
 // が更新されないままになっていた。一覧に無いポジション名を代入すると選択が
 // 空になってしまう点もここで吸収する
-function applySelectedPosition(name) {
+async function applySelectedPosition(name, { forGenerate = false } = {}) {
   if (!name) return;
+  if (forGenerate) await rememberPositionForGenerate(name);
   const sel = $('position-select');
   if (!Array.from(sel.options).some(o => o.value === name)) {
     sel.appendChild(new Option(name, name));
