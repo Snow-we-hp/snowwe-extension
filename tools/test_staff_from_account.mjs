@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { staffNameFromEmail, recruiterFixFor, STAFF_BY_ACCOUNT_NAME } = require('../staff-from-account.js');
+const { staffNameFromEmail, recruiterFixFor, STAFF_BY_ACCOUNT_NAME, romajiToHiragana } = require('../staff-from-account.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -21,9 +21,27 @@ test('@ の前の最初のローマ字で担当者名を決める', () => {
   assert.equal(staffNameFromEmail('kojiro.example@snow-we.jp'), 'こうじ');
 });
 
-test('会社以外のアカウント・だれか分からないアカウントでは決めない', () => {
+test('一覧に無い新しい人は、ローマ字をひらがなにして決める', () => {
+  assert.equal(staffNameFromEmail('kokona.example@snow-we.jp'), 'ここな');
+  assert.equal(staffNameFromEmail('shota.example@snow-we.jp'), 'しょた');
+  assert.equal(romajiToHiragana('shota'), 'しょた');
+  assert.equal(romajiToHiragana('jun'), 'じゅん');
+  assert.equal(romajiToHiragana('kenta'), 'けんた');
+  assert.equal(romajiToHiragana('ryouhei'), 'りょうへい');
+  assert.equal(romajiToHiragana('kazuya'), 'かずや');
+  assert.equal(romajiToHiragana('takka'), 'たっか');
+  assert.equal(romajiToHiragana('nana'), 'なな');
+  assert.equal(romajiToHiragana('chihiro'), 'ちひろ');
+  assert.equal(romajiToHiragana('tsubasa'), 'つばさ');
+  // 読めない綴りなら決めない
+  assert.equal(romajiToHiragana('xavier'), '');
+  assert.equal(romajiToHiragana('a1'), '');
+});
+
+test('会社以外のアカウント・共用アドレスでは決めない', () => {
   assert.equal(staffNameFromEmail('taichi.example@gmail.com'), '');
-  assert.equal(staffNameFromEmail('info@snow-we.jp'), '');
+  assert.equal(staffNameFromEmail('kokona.example@gmail.com'), '');
+  assert.equal(staffNameFromEmail('recruit@snow-we.jp'), '');
   assert.equal(staffNameFromEmail(''), '');
   assert.equal(staffNameFromEmail(null), '');
 });

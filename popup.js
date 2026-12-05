@@ -2069,6 +2069,8 @@ function lockRecruiterToAccount(st) {
   if (!select) return;
   const name = st && st.loggedIn ? (st.staffName || '') : '';
   if (name) {
+    // 一覧に無い新しい人の名前（ローマ字から決めた名前）も選べるように足す
+    if (![...select.options].some(o => o.value === name)) select.appendChild(new Option(name, name));
     select.value = name;
     select.disabled = true;
     if (note) note.textContent = `会社のアカウント（${st.email}）から自動で決まります`;
