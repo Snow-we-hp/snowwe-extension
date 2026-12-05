@@ -55,10 +55,10 @@ t('同じ日かどうか（この PC の時計で）', () => {
 });
 
 t('記録できたときの文言（担当者・会社・年齢）。担当者が空・候補者を確かめられなかったときは注意を出す', () => {
-  assert.equal(api.recordedMessage({ company: '日本製鉄株式会社', age: '40歳' }, 'たいち', false), '✅ 記録しました（たいち・日本製鉄株式会社・40歳）');
-  assert.equal(api.recordedMessage({}, 'たいち', false), '✅ 記録しました（たいち）');
-  assert.ok(api.recordedMessage({ company: 'NEC' }, '', false).startsWith('⚠️ 記録しましたが、担当者名が空です'));
-  assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', true).startsWith('⚠️ 記録しましたが、候補者を確かめられませんでした'));
+  assert.equal(api.recordedMessage({ company: '日本製鉄株式会社', age: '40歳' }, 'たいち', false), '記録しました（たいち・日本製鉄株式会社・40歳）');
+  assert.equal(api.recordedMessage({}, 'たいち', false), '記録しました（たいち）');
+  assert.ok(api.recordedMessage({ company: 'NEC' }, '', false).startsWith('記録しましたが、担当者名が空です'));
+  assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', true).startsWith('記録しましたが、候補者を確かめられませんでした'));
 });
 
 t('doda X: 「00」で始まる8桁の数字が1種類だけなら会員番号として使える', () => {

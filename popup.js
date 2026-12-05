@@ -106,6 +106,15 @@ function renderApiCostDisplay(stats) {
   el.textContent = `API利用額 — 本日: $${todayUSD.toFixed(3)} / 累計: $${(stats.totalUSD || 0).toFixed(2)}`;
 }
 
+// 結果の箱・メッセージに状態（ok / ng / warn / なし）を付けて文を出す。色は popup.html の状態色だけを使う
+function setResult(el, state, text) {
+  if (!el) return;
+  el.classList.remove('ok', 'ng', 'warn', 'msg-ok', 'msg-ng', 'msg-warn', 'msg-muted');
+  const panel = el.classList.contains('result-panel');
+  if (state) el.classList.add(panel ? state : `msg-${state}`);
+  if (text !== undefined) el.textContent = text;
+}
+
 // API利用額の上限。上限に達したらAPIを呼ばないので、いまの消化状況を常に出しておく
 async function refreshBudgetUI() {
   const res = await chrome.runtime.sendMessage({ type: 'getApiBudget' });
@@ -119,9 +128,9 @@ async function refreshBudgetUI() {
   if (!el) return;
   const over = (used, limit) => limit > 0 && used >= limit;
   const stopped = over(res.todayUSD, res.budget.dailyUSD) || over(res.monthUSD, res.budget.monthlyUSD);
-  el.style.color = stopped ? '#B91C1C' : '#888780';
+  setResult(el, stopped ? 'ng' : null);
   el.textContent = stopped
-    ? `⛔ 上限に達しています（本日 $${res.todayUSD.toFixed(2)} / 今月 $${res.monthUSD.toFixed(2)}）。上限を上げるまでAI機能は動きません`
+    ? `上限に達しています（本日 $${res.todayUSD.toFixed(2)} / 今月 $${res.monthUSD.toFixed(2)}）。上限を上げるまでAI機能は動きません`
     : `本日 $${res.todayUSD.toFixed(2)} / 今月 $${res.monthUSD.toFixed(2)}（0で無制限）`;
 }
 
@@ -252,22 +261,23 @@ function renderFeedbackButtons(overall, profileSummary, platform) {
   const el = $('screening-feedback');
   if (!el) return;
   const options = overall === 'OK'
-    ? [{ label: '❌ 実はNG', value: 'NG' }]
+    ? [{ label: '実は NG', value: 'NG' }]
     : overall === 'NG'
-    ? [{ label: '✅ 実はOK', value: 'OK' }]
-    : [{ label: '✅ OK', value: 'OK' }, { label: '❌ NG', value: 'NG' }];
+    ? [{ label: '実は OK', value: 'OK' }]
+    : [{ label: 'OK', value: 'OK' }, { label: 'NG', value: 'NG' }];
 
-  el.style.display = 'flex';
-  el.style.gap = '6px';
-  el.innerHTML = '<span style="font-size:11px;color:#888780;align-self:center;">判定を訂正:</span>';
+  el.style.display = '';
+  el.className = 'feedback-row';
+  el.innerHTML = '<span class="feedback-label">判定を訂正</span>';
   options.forEach(({ label, value }) => {
     const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn feedback-btn';
     btn.textContent = label;
-    btn.style.cssText = 'font-size:11px;padding:4px 9px;border-radius:6px;border:1px solid #d4d4d4;background:#fff;cursor:pointer;';
     btn.addEventListener('click', async () => {
-      el.innerHTML = '<span style="font-size:11px;color:#888780;">保存中...</span>';
+      el.innerHTML = '<span class="feedback-label">保存中…</span>';
       await saveFeedback(profileSummary, overall, value, platform);
-      el.innerHTML = `<span style="font-size:11px;color:#4338CA;">↩ 訂正: ${value} を記録しました</span>`;
+      el.innerHTML = `<span class="feedback-done">訂正を記録しました（${escapeHtml(value)}）</span>`;
     });
     el.appendChild(btn);
   });
@@ -374,7 +384,7 @@ async function renderAnomalyBanner() {
   if (items.length === 0) { banner.style.display = 'none'; return; }
   const preview = items.slice(0, 3)
     .map(a => `・${a.recruiter || '不明'} / ${a.company || '不明'} / ${a.missing}`).join('\n');
-  text.textContent = `⚠️ スカウト記録に不備が${items.length}件あります\n${preview}` +
+  text.textContent = `スカウト記録に不備が${items.length}件あります\n${preview}` +
     (items.length > 3 ? `\n...他${items.length - 3}件` : '');
   banner.style.display = 'block';
 }
@@ -400,7 +410,7 @@ $('save-btn').addEventListener('click', () => {
   // 除去された文字があれば入力欄を更新して通知
   if (key !== raw.trim()) {
     $('api-key').value = key;
-    $('save-btn').textContent = '⚠️ 不正文字を除去して保存';
+    $('save-btn').textContent = '不正な文字を除いて保存';
     setTimeout(() => { $('save-btn').textContent = '保存'; }, 3000);
   } else {
     $('save-btn').textContent = '保存済';
@@ -530,7 +540,7 @@ $('auto-run-test-btn').addEventListener('click', async () => {
 
   if (urls.length === 0) {
     statusEl.style.display = 'block';
-    statusEl.textContent = '❌ URLを1件以上入力してください';
+    statusEl.textContent = 'URLを1件以上入力してください';
     return;
   }
 
@@ -556,10 +566,10 @@ $('gas-test-btn').addEventListener('click', async () => {
   const secret = $('gas-secret').value.trim();
   const resultEl = $('gas-test-result');
   resultEl.style.display = 'block';
-  resultEl.style.color = '#2c2c2a';
+  setResult(resultEl, null);
 
-  if (!url) { resultEl.textContent = '❌ GAS URLを入力してください'; return; }
-  if (!recruiter) { resultEl.textContent = '❌ 担当者を選択してください'; return; }
+  if (!url) { setResult(resultEl, 'ng', 'GAS の URL を入力してください'); return; }
+  if (!recruiter) { setResult(resultEl, 'ng', '担当者を選んでください'); return; }
 
   resultEl.textContent = '接続中...';
   try {
@@ -580,17 +590,14 @@ $('gas-test-btn').addEventListener('click', async () => {
     let data;
     try { data = JSON.parse(text); } catch { data = { raw: text }; }
     if (data.ok) {
-      resultEl.style.color = '#085041';
-      resultEl.textContent = data.sheet
-        ? `✅ 接続成功！シート「${data.sheet}」の${data.row}行目に書き込みました`
-        : '✅ 接続成功！GASスプレッドシートへの書き込みを確認しました';
+      setResult(resultEl, 'ok', data.sheet
+        ? `つながりました。シート「${data.sheet}」の${data.row}行目に書き込みました`
+        : 'つながりました。スプレッドシートへの書き込みを確認しました');
     } else {
-      resultEl.style.color = '#b91c1c';
-      resultEl.textContent = `❌ エラー: ${data.error || text}`;
+      setResult(resultEl, 'ng', `つながりませんでした：${data.error || text}`);
     }
   } catch (e) {
-    resultEl.style.color = '#b91c1c';
-    resultEl.textContent = `❌ 通信エラー: ${e.message}`;
+    setResult(resultEl, 'ng', `通信できませんでした：${e.message}`);
   }
 });
 
@@ -795,7 +802,7 @@ async function runGenerate() {
 
   if (!profileData || !profileData.success) {
     if (profileData && profileData.needsCandidateSelection) {
-      setStatus('generate', 'error', '👆 候補者カードをクリックして右パネルにプロフィールを表示してから実行してください');
+      setStatus('generate', 'error', '候補者カードを押して、右側にプロフィールを出してから実行してください');
     } else {
       setStatus('generate', 'error', 'プロフィール情報が取得できませんでした');
     }
@@ -938,7 +945,7 @@ async function runSuggestPosition() {
 
   if (!profileData || !profileData.success || !profileData.profileText) {
     if (profileData && profileData.needsCandidateSelection) {
-      setStatus('suggest', 'error', '👆 候補者カードをクリックして右パネルにプロフィールを表示してから実行してください');
+      setStatus('suggest', 'error', '候補者カードを押して、右側にプロフィールを出してから実行してください');
     } else {
       setStatus('suggest', 'error', 'プロフィール情報が取得できませんでした');
     }
@@ -1086,11 +1093,11 @@ async function suggestPosition(apiKey, profileText) {
       );
     } else if (res?.error) {
       console.warn('[Snow-we] 求人の検索に失敗:', res.error);
-      matchInfo = `⚠ 求人の検索に失敗したため、AIに一覧から選ばせています（${res.error}）`;
+      matchInfo = `求人の検索に失敗したため、AIに一覧から選ばせています（${res.error}）`;
     }
   } catch (e) {
     console.warn('[Snow-we] 求人の検索に失敗:', e.message);
-    matchInfo = `⚠ 求人の検索に失敗したため、AIに一覧から選ばせています（${e.message}）`;
+    matchInfo = `求人の検索に失敗したため、AIに一覧から選ばせています（${e.message}）`;
   }
   if (_usageTally) _usageTally.matchInfo = matchInfo;
 
@@ -1374,18 +1381,17 @@ function renderSuggestDiagnostics(container) {
     .join('<br>');
 
   const el = document.createElement('div');
-  el.style.cssText = 'margin-top:10px;padding:8px 10px;background:#f5f4f0;border-radius:6px;'
-    + 'font-size:10px;color:#5F5E5A;line-height:1.7;';
+  el.className = 'diag-box';
   el.innerHTML = `
-    <div style="font-weight:600;color:#2c2c2a;margin-bottom:3px;">
+    <div class="diag-title">
       今回の分析: $${t.cost.toFixed(4)}（入力${totalIn.toLocaleString()} / 出力${totalOut.toLocaleString()}トークン）
     </div>
     <div>${perCall}</div>
-    ${t.firmExclusion ? `<div style="margin-top:4px;color:#92400E;">${escapeHtml(t.firmExclusion)}</div>` : ''}
-    ${t.matchInfo ? `<div style="margin-top:4px;">${escapeHtml(t.matchInfo)}</div>` : ''}
-    ${t.profileInfo ? `<div style="margin-top:4px;">${escapeHtml(t.profileInfo)}</div>` : ''}
-    ${t.detailNote ? `<div style="margin-top:4px;color:#92400E;">${escapeHtml(t.detailNote)}</div>` : ''}
-    ${t.firmBreakdown ? `<div style="margin-top:4px;">絞り込み: ${escapeHtml(t.firmBreakdown)}</div>` : ''}
+    ${t.firmExclusion ? `<div class="diag-line diag-warn">${escapeHtml(t.firmExclusion)}</div>` : ''}
+    ${t.matchInfo ? `<div class="diag-line">${escapeHtml(t.matchInfo)}</div>` : ''}
+    ${t.profileInfo ? `<div class="diag-line">${escapeHtml(t.profileInfo)}</div>` : ''}
+    ${t.detailNote ? `<div class="diag-line diag-warn">${escapeHtml(t.detailNote)}</div>` : ''}
+    ${t.firmBreakdown ? `<div class="diag-line">絞り込み: ${escapeHtml(t.firmBreakdown)}</div>` : ''}
   `;
   container.appendChild(el);
 }
@@ -1521,7 +1527,7 @@ async function runBatchScreening() {
     const warnCount = results.filter(r => r.overall === '要確認').length;
 
     setStatus('screening', 'success',
-      `判定完了 ${count}人 — ✅${okCount}人 ⚠️${warnCount}人 ❌${ngCount}人`);
+      `判定完了 ${count}人 — OK ${okCount}人・要確認 ${warnCount}人・NG ${ngCount}人`);
   } catch (e) {
     setStatus('screening', 'error', `判定エラー: ${e.message}`);
   }
@@ -1663,13 +1669,13 @@ async function runAutoAdd() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
   $('auto-add-btn').disabled = true;
-  setStatus('screening', 'loading', '🤖 自動リスト追加を開始します...');
+  setStatus('screening', 'loading', '自動リスト追加を始めます…');
   try {
     await chrome.tabs.sendMessage(tab.id, { action: 'triggerAutoAdd' });
-    setStatus('screening', 'loading', '🤖 実行中です。ページ上で進捗を確認してください');
+    setStatus('screening', 'loading', '実行中です。進み具合はページ上で確かめてください');
     setTimeout(() => { $('auto-add-btn').disabled = false; }, 3000);
   } catch (e) {
-    setStatus('screening', 'error', '❌ エラー：一覧ページで実行してください');
+    setStatus('screening', 'error', '一覧ページで実行してください');
     $('auto-add-btn').disabled = false;
   }
 }
@@ -1710,7 +1716,7 @@ async function runScreening() {
   if (!profileData || !profileData.success) {
     chrome.tabs.sendMessage(tab.id, { action: 'clearBadge' }).catch(() => {});
     if (profileData && profileData.needsCandidateSelection) {
-      setStatus('screening', 'error', '👆 候補者カードをクリックして右パネルにプロフィールを表示してから実行してください');
+      setStatus('screening', 'error', '候補者カードを押して、右側にプロフィールを出してから実行してください');
     } else {
       setStatus('screening', 'error', 'プロフィール情報が取得できませんでした');
     }
@@ -1868,7 +1874,7 @@ function renderScreeningResult(result) {
 
   card.innerHTML = `
     <div class="candidate-card">
-      <div class="candidate-card-label">📋 AIが読み取った候補者情報</div>
+      <div class="candidate-card-label">AIが読み取った候補者情報</div>
       <div class="candidate-fields">
         ${fields.map(f => `
           <div class="candidate-field">
@@ -1889,12 +1895,11 @@ function renderScreeningResult(result) {
   const pct = totalCount > 0 ? Math.round((okCount / totalCount) * 100) : 0;
 
   const bannerClass = overall === 'OK' ? 'ok' : overall === 'NG' ? 'ng' : 'warn';
-  const bannerIcon = overall === 'OK' ? '🟢' : overall === 'NG' ? '🔴' : '🟡';
   const verdictText = overall === 'OK' ? 'スカウト推奨' : overall === 'NG' ? 'スカウト見送り' : '要確認';
 
   badgeWrap.innerHTML = `
     <div class="overall-banner ${bannerClass}">
-      <div class="overall-icon">${bannerIcon}</div>
+      <div class="overall-icon" aria-hidden="true"></div>
       <div class="overall-text">
         <div class="overall-label">総合判定</div>
         <div class="overall-verdict">${verdictText}</div>
@@ -1918,11 +1923,11 @@ function renderScreeningResult(result) {
   list.innerHTML = '';
   sorted.forEach(c => {
     const rowClass = c.result === 'OK' ? 'ok' : c.result === 'NG' ? 'ng' : 'skip';
-    const icon = c.result === 'OK' ? '✅' : c.result === 'NG' ? '❌' : '—';
+    const icon = c.result === 'OK' ? '○' : c.result === 'NG' ? '×' : '－';
     const row = document.createElement('div');
     row.className = `criterion-row ${rowClass}`;
     row.innerHTML = `
-      <span class="criterion-icon">${icon}</span>
+      <span class="criterion-icon" aria-label="${escapeHtml(c.result || '情報なし')}">${icon}</span>
       <div class="criterion-body">
         <div class="criterion-name">${escapeHtml(c.name || '')}</div>
         <div class="criterion-detail">${escapeHtml(c.detail || '')}</div>
@@ -1943,8 +1948,8 @@ function renderScreeningResult(result) {
 $('positions-api-test-btn').addEventListener('click', async () => {
   const resultEl = $('positions-api-test-result');
   resultEl.style.display = 'block';
-  resultEl.style.color = '#2c2c2a';
-  resultEl.textContent = '⏳ 接続中...';
+  setResult(resultEl, null);
+  resultEl.textContent = '接続中…';
 
   // 空欄のままでも、拡張機能に埋め込まれた既定トークンで試せるようにする
   const token = $('positions-api-token').value.trim();
@@ -1955,8 +1960,7 @@ $('positions-api-test-btn').addEventListener('click', async () => {
     const res = await chrome.runtime.sendMessage({ type: 'getPositionsCompact', forceRefresh: true });
     const positions = res?.positions || [];
     if (positions.length === 0) {
-      resultEl.style.color = '#b91c1c';
-      resultEl.textContent = `❌ 取得できませんでした: ${res?.error || '応答が0件'}`;
+      setResult(resultEl, 'ng', `取れませんでした：${res?.error || '応答が0件'}`);
       return;
     }
     const byFirm = {};
@@ -1965,11 +1969,9 @@ $('positions-api-test-btn').addEventListener('click', async () => {
       .sort((a, b) => b[1] - a[1])
       .map(([f, n]) => `${f} ${n}`)
       .join(' / ');
-    resultEl.style.color = '#085041';
-    resultEl.textContent = `✅ ${positions.length}件 取得（${breakdown}）`;
+    setResult(resultEl, 'ok', `${positions.length}件 取れました（${breakdown}）`);
   } catch (e) {
-    resultEl.style.color = '#b91c1c';
-    resultEl.textContent = `❌ エラー: ${e.message}`;
+    setResult(resultEl, 'ng', `取れませんでした：${e.message}`);
   }
 });
 
@@ -1977,11 +1979,11 @@ $('api-test-btn').addEventListener('click', async () => {
   const apiKey = sanitizeApiKey($('api-key').value);
   const resultEl = $('api-test-result');
   resultEl.style.display = 'block';
-  resultEl.style.color = '#2c2c2a';
+  setResult(resultEl, null);
   resultEl.textContent = '接続中...';
 
   if (!apiKey) {
-    resultEl.textContent = '❌ APIキーが入力されていません';
+    resultEl.textContent = 'APIキーが入っていません';
     return;
   }
 
@@ -2006,15 +2008,12 @@ $('api-test-btn').addEventListener('click', async () => {
     const data = await response.json();
     await recordApiCost('claude-haiku-4-5-20251001', data.usage);
     if (response.ok) {
-      resultEl.textContent = `✅ 接続成功！`;
-      resultEl.style.color = '#085041';
+      setResult(resultEl, 'ok', 'つながりました');
     } else {
-      resultEl.textContent = `❌ ${response.status}: ${JSON.stringify(data.error || data)}`;
-      resultEl.style.color = '#b91c1c';
+      setResult(resultEl, 'ng', `つながりませんでした（${response.status}）：${JSON.stringify(data.error || data)}`);
     }
   } catch (e) {
-    resultEl.textContent = `❌ 通信エラー: ${e.message}`;
-    resultEl.style.color = '#b91c1c';
+    setResult(resultEl, 'ng', `通信できませんでした：${e.message}`);
   }
 });
 
@@ -2030,30 +2029,30 @@ $('generate-setup-code-btn').addEventListener('click', () => {
     recruiter: $('gas-recruiter').value.trim(),
   };
   const msg = $('setup-code-msg');
-  const showMsg = (text, color) => { msg.textContent = text; msg.style.color = color; msg.style.display = 'block'; };
+  const showMsg = (text, state) => { setResult(msg, state, text); msg.style.display = 'block'; };
   if (!data.url && !data.dbUrl) {
-    showMsg('❌ GAS URLが入力されていません', '#b91c1c');
+    showMsg('GAS の URL が入っていません', 'ng');
     return;
   }
   try {
     const encoded = btoa(encodeURIComponent(JSON.stringify(data)));
     $('setup-code-input').value = 'snow1:' + encoded;
-    showMsg('✅ コードを生成しました。コピーしてSlackで共有してください', '#085041');
+    showMsg('コードを作りました。コピーして Slack で共有してください', 'ok');
   } catch (e) {
-    showMsg('❌ 生成エラー: ' + e.message, '#b91c1c');
+    showMsg('作れませんでした：' + e.message, 'ng');
   }
 });
 
 $('apply-setup-code-btn').addEventListener('click', () => {
   const code = $('setup-code-input').value.trim();
   const msg = $('setup-code-msg');
-  const showMsg = (text, color) => { msg.textContent = text; msg.style.color = color; msg.style.display = 'block'; };
+  const showMsg = (text, state) => { setResult(msg, state, text); msg.style.display = 'block'; };
   if (!code) {
-    showMsg('❌ コードを入力してください', '#b91c1c');
+    showMsg('コードを入力してください', 'ng');
     return;
   }
   if (!code.startsWith('snow1:')) {
-    showMsg('❌ 無効なコードです（snow1: で始まる必要があります）', '#b91c1c');
+    showMsg('使えないコードです（snow1: で始まるものを貼ってください）', 'ng');
     return;
   }
   try {
@@ -2063,9 +2062,9 @@ $('apply-setup-code-btn').addEventListener('click', () => {
     if (data.secret)      $('gas-secret').value = data.secret;
     if (data.positionUrl) $('position-gas-url').value = data.positionUrl;
     if (data.recruiter)   $('gas-recruiter').value = data.recruiter;
-    showMsg('✅ 適用しました！「設定を保存」を押して確定してください', '#085041');
+    showMsg('入れました。「設定を保存」を押して確定してください', 'ok');
   } catch (e) {
-    showMsg('❌ コードの解析に失敗しました: ' + e.message, '#b91c1c');
+    showMsg('コードを読めませんでした：' + e.message, 'ng');
   }
 });
 
@@ -2081,7 +2080,7 @@ $('debug-btn').addEventListener('click', async () => {
       const info = result.info;
       const msg = [
         `URL: ${info.url}`,
-        `詳細パネル検出: ${info.detailPanelFound ? '✅ 成功' : '❌ 失敗'}`,
+        `詳細パネル検出: ${info.detailPanelFound ? '成功' : '失敗'}`,
         `セレクターヒット数:`,
         ...Object.entries(info.selectorHits).map(([k,v]) => `  ${k}: ${v}件`),
         `見出し: ${info.headings.join(' / ') || 'なし'}`,
@@ -2339,14 +2338,14 @@ function renderApprovalCardsFromCache() {
     // 探す必要があり手間だった）。会社名が無ければ自動特定できないため付けない。
     const findParams = row.company ? JSON.stringify({ company: row.company, age: row.age || '', univ: row.univ || '' }) : '';
     const roomLinkHtml = row.room_url
-      ? `<button type="button" class="approval-card-room-link" data-room-url="${escapeHtml(row.room_url)}" data-find="${escapeHtml(findParams)}">🔗 検討中リストを開く（自動で本人まで移動）</button>`
+      ? `<button type="button" class="approval-card-room-link" data-room-url="${escapeHtml(row.room_url)}" data-find="${escapeHtml(findParams)}">検討中リストを開く（自動で本人まで移動）</button>`
       : '';
     // AI判定時に取得済みのフルプロフィール(full_profile)がある場合、短いAI要約だけでは
     // 判断材料が足りないという課題への対応として、RDSに行かなくても中身を確認できるよう
     // クリックで展開できるようにする（古いデータにはこの列が無いので、無ければ非表示）
     const profileDetailHtml = row.full_profile
       ? `<details class="approval-card-profile-detail">
-          <summary>📄 詳細プロフィールを見る</summary>
+          <summary>詳細プロフィールを見る</summary>
           <div class="approval-card-profile-text">${escapeHtml(row.full_profile)}</div>
         </details>`
       : '';
@@ -2355,14 +2354,14 @@ function renderApprovalCardsFromCache() {
         <span class="approval-card-platform">${escapeHtml(platformLabel)}</span>
         <span class="approval-card-meta">${escapeHtml(metaParts.join(' · ') || '情報なし')}</span>
       </div>
-      ${row.ai_reason ? `<div class="approval-card-reason">🤖 ${escapeHtml(row.ai_reason)}</div>` : ''}
+      ${row.ai_reason ? `<div class="approval-card-reason">AI：${escapeHtml(row.ai_reason)}</div>` : ''}
       ${profileDetailHtml}
       ${roomLinkHtml}
       <div class="approval-card-position-label">送信ポジション: ${escapeHtml(row.position || '（未設定）')}</div>
       <select class="approval-position-select">${optionsHtml || '<option value="">（ポジション一覧未取得）</option>'}</select>
       <div class="approval-card-actions">
-        <button class="approve-btn" data-action="approve">✅ 承認</button>
-        <button class="reject-btn" data-action="reject">❌ 却下</button>
+        <button class="approve-btn" data-action="approve">承認</button>
+        <button class="reject-btn" data-action="reject">却下</button>
       </div>
     </div>`;
   }).join('');
@@ -2480,12 +2479,12 @@ function chatAppend(role, text) {
     log.dataset.started = '1';
   }
   const wrap = document.createElement('div');
-  wrap.style.cssText = 'margin-bottom:10px;';
+  wrap.className = `chat-msg ${role === 'user' ? 'user' : 'ai'}`;
   const who = document.createElement('div');
-  who.style.cssText = `font-size:10px; margin-bottom:2px; color:${role === 'user' ? '#6366F1' : '#16A34A'};`;
+  who.className = 'chat-who';
   who.textContent = role === 'user' ? 'あなた' : 'アシスタント';
   const body = document.createElement('div');
-  body.style.cssText = 'white-space:pre-wrap; word-break:break-word;';
+  body.className = 'chat-body';
   body.textContent = text;
   wrap.appendChild(who);
   wrap.appendChild(body);
@@ -2645,7 +2644,7 @@ if ($('chat-send-btn')) {
     _chatCandidate = null;
     renderChatCandidate();
     const log = $('chat-log');
-    log.innerHTML = '<div style="color:#888780;">会話をリセットしました。</div>';
+    log.innerHTML = '<div class="msg-muted">会話をリセットしました。</div>';
     delete log.dataset.started;
     setStatus('chat', '', '');
   });
@@ -2711,13 +2710,12 @@ function renderChatCandidate() {
   if (!_chatCandidate) { el.textContent = ''; return; }
   el.innerHTML = '';
   const span = document.createElement('span');
-  span.textContent = `👤 候補者を参照中（${_chatCandidate.profileText.length}文字`
+  span.textContent = `候補者を参照中（${_chatCandidate.profileText.length}文字`
     + (_chatCandidate.matches.length ? ` / 近いポジション${_chatCandidate.matches.length}件` : '')
     + '）';
   const clear = document.createElement('button');
   clear.textContent = '外す';
-  clear.style.cssText = 'margin-left:8px; font-size:10px; padding:2px 6px; background:#F5F4F0;'
-    + 'color:#5A5852; border:1px solid #E5E3DD;';
+  clear.className = 'btn chat-clear-btn';
   // 別の候補者を見ているのに前の人が残っていると、答えが静かにずれる。
   // いつでも外せるようにしておく
   clear.addEventListener('click', () => { _chatCandidate = null; renderChatCandidate(); });
@@ -2797,7 +2795,7 @@ async function runDiagnose() {
     // 一番上に結論を出す。「読めるか」ではなく「送ったら記録されるか」が知りたいこと
     const verdict = r.verdict === 'ok' ? [
       '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '✅ この画面で送れば記録されます',
+      '○ この画面で送れば記録されます',
       `   ${r.verdictReason}`,
       ...(r.willRecordId ? [
         `   記録される候補者 ${r.willRecordId}`,
@@ -2808,13 +2806,13 @@ async function runDiagnose() {
       '',
     ] : r.verdict === 'wait' ? [
       '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '⏳ まだ判定できません（失敗ではありません）',
+      '－ まだ判定できません（失敗ではありません）',
       `   ${r.verdictReason}`,
       '━━━━━━━━━━━━━━━━━━━━━━━━',
       '',
     ] : r.verdict === 'ng' ? [
       '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '⛔ この画面で送っても記録されません',
+      '× この画面で送っても記録されません',
       `   ${r.verdictReason}`,
       '━━━━━━━━━━━━━━━━━━━━━━━━',
       '',
