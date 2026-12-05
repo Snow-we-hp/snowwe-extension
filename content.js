@@ -2716,6 +2716,25 @@ function isDodaxSingleCandidatePage(pathname) {
   return /\/scout\/sent|\/member\/resume\//.test(pathname || location.pathname);
 }
 
+// 相談タブに渡す、候補者の見出しの基本情報（年齢・性別・地域・年収）。
+// 経歴の本文（extractProfile）には入らないことが多く、ボットが「年齢は分からない」と答えていたため
+function candidateBasics(panel) {
+  try {
+    const out = {};
+    if (panel) {
+      const info = extractBasicInfo(panel);
+      if (info && info.age) out.age = String(info.age).replace(/歳$/, '') + '歳';
+    }
+    const head = ((panel && panel.innerText) || document.body.innerText || '').slice(0, 600);
+    if (!out.age) { const m = head.match(/(\d{2})歳/); if (m) out.age = `${m[1]}歳`; }
+    const g = head.match(/(男性|女性)/); if (g) out.gender = g[1];
+    const pref = head.match(/(北海道|東京都|大阪府|京都府|[一-龥]{2,3}県)/); if (pref) out.area = pref[1];
+    const inc = head.match(/(\d[\d,]*\s*[〜~～\-－]\s*\d[\d,]*\s*万円|年収[^\n]{0,6}?\d[\d,]*\s*万円)/);
+    if (inc) out.income = inc[1].replace(/\s+/g, '');
+    return out;
+  } catch (_) { return {}; }
+}
+
 function extractBasicInfo(cardEl) {
   const text = (cardEl.innerText || '');
   let ageMatch = text.match(/(\d{2,3})歳/);
@@ -8987,6 +9006,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           sendResponse({
             success: true,
             profileText,
+            basics: candidateBasics(panel),
             url: location.href,
             hostname: location.hostname,
             length: profileText.length

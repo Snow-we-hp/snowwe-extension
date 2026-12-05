@@ -2485,7 +2485,9 @@ function chatAppend(role, text) {
   who.textContent = role === 'user' ? 'あなた' : 'アシスタント';
   const body = document.createElement('div');
   body.className = 'chat-body';
-  body.textContent = text;
+  // 本人の質問はそのまま、アシスタントの答えは太字・リンクを表示する
+  if (role === 'user') body.textContent = text;
+  else body.innerHTML = renderChatText(text);
   wrap.appendChild(who);
   wrap.appendChild(body);
   log.appendChild(wrap);
@@ -2533,6 +2535,22 @@ function buildKnowledgeBlock(items, positions) {
 // 相談は Slack のボット（Snow-we アシスタント）と同じ頭脳に聞く（background.js の botChat）。
 // ボットは Scout・スカウトの数字・ポジション・共有ドライブ・Slack を調べて答える。
 // 画面の候補者を読み込んでいれば、その経歴（と近いポジション）を添えて送る。費用はボットの予算から払う
+// 見出しの基本情報を、経歴の前に1行で添える（例：【基本情報】39歳・男性・東京都・年収1,000〜1,250万円）
+function basicsLine(b) {
+  if (!b) return '';
+  const parts = [b.age, b.gender, b.area, b.income ? `年収${b.income.replace(/^年収/, '')}` : ''].filter(Boolean);
+  return parts.length ? `【基本情報】${parts.join('・')}\n\n` : '';
+}
+
+// 答えの文を表示用に整える：HTML として読まず（そのまま文字として出す）、*太字* と **太字** を太字に、URL を押せるリンクにする
+function renderChatText(text) {
+  const esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return esc
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s（(「・])\*([^*\n]+?)\*(?=$|[\s）)」、。・:：])/gm, '$1<strong>$2</strong>')
+    .replace(/(https?:\/\/[^\s<>"）」、]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+
 async function runChat(preset) {
   const input = $('chat-input');
   const question = (preset || input.value || '').trim();
@@ -2549,7 +2567,7 @@ async function runChat(preset) {
     await refreshChatCandidate().catch(() => null);
     const candidate = _chatCandidate ? {
       platform: _chatCandidate.platform || '',
-      profileText: _chatCandidate.profileText.slice(0, 10000)
+      profileText: basicsLine(_chatCandidate.basics) + _chatCandidate.profileText.slice(0, 10000)
         + (_chatCandidate.matches && _chatCandidate.matches.length
           ? '\n\n（参考：この候補者と内容が近い募集中のポジション）\n'
             + _chatCandidate.matches.map((m, i) => `${i + 1}. ${m.firm}｜${m.title}`).join('\n')
@@ -2641,7 +2659,7 @@ async function refreshChatCandidate() {
   } catch (e) {
     console.warn('[Snow-we] 相談タブ: 求人の検索に失敗:', e.message);
   }
-  _chatCandidate = { profileText, matches, platform: platformNameFromUrl(tab && tab.url), at: Date.now() };
+  _chatCandidate = { profileText, matches, basics: profileData.basics || {}, platform: platformNameFromUrl(tab && tab.url), at: Date.now() };
   renderChatCandidate();
   return _chatCandidate;
 }
