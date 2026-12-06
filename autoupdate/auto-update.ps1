@@ -13,7 +13,23 @@ $log = Join-Path $logDir 'update.log'
 function Log($msg) { Add-Content -Encoding UTF8 -Path $log -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) }
 function Version { ([regex]::Match((Get-Content -Raw -Encoding UTF8 (Join-Path $ExtDir 'manifest.json')), '"version":\s*"([0-9.]+)"')).Groups[1].Value }
 
+# 前の入れ方（schtasks /SC HOURLY）のタスクは、電池のときに動かず、スリープ中に過ぎた回も取り戻さない。
+# このファイルは更新で新しくなるので、動いたついでに自分のタスクを「電池でも動く・過ぎた回はすぐ動く」に直す
+# （メンバーに入れ直してもらわなくても、1回動けば以後は直る）
+try {
+  $task = Get-ScheduledTask -TaskName 'Snow-we 自動更新' -ErrorAction Stop
+  $st = $task.Settings
+  if ($st.DisallowStartIfOnBatteries -or $st.StopIfGoingOnBatteries -or -not $st.StartWhenAvailable) {
+    $st.DisallowStartIfOnBatteries = $false
+    $st.StopIfGoingOnBatteries = $false
+    $st.StartWhenAvailable = $true
+    Set-ScheduledTask -TaskName 'Snow-we 自動更新' -Settings $st -ErrorAction Stop | Out-Null
+    $fixedTask = $true
+  }
+} catch {}
+
 if ((Test-Path $log) -and ((Get-Content $log).Count -gt 1000)) { (Get-Content $log -Tail 500) | Set-Content -Encoding UTF8 $log }
+if ($fixedTask) { Log 'OK 自動更新のタスクを、電池でも動く・過ぎた回はすぐ動く設定に直しました' }
 if (-not (Test-Path (Join-Path $ExtDir '.git'))) { Log "NG フォルダがありません: $ExtDir"; exit 0 }
 $origin = git -C $ExtDir remote get-url origin 2>$null
 if ($origin -notmatch '(taichi536|Snow-we-hp)/snowwe-extension') { Log "NG 取得先が違うため何もしません: $origin"; exit 0 }
