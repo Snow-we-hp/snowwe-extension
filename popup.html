@@ -79,6 +79,8 @@
     .usage-grid { display: grid; grid-template-columns: auto auto auto; column-gap: 8px; align-items: baseline; text-align: right; }
     .usage-head { font-size: 10px; color: var(--text-3); line-height: 1.2; }
     .usage-chip:not(.has-co) .usage-co { display: none; }
+    /* 全社の列が無いとき（ログイン前）は2列にする。3列のまま隠すと、数字の並びがずれる */
+    .usage-chip:not(.has-co) .usage-grid { grid-template-columns: auto auto; }
     .usage-co.usage-val { color: var(--text-2); font-weight: 500; }
     .usage-label { font-size: 11px; color: var(--text-3); }
     .usage-val { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }

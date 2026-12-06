@@ -2108,7 +2108,7 @@ async function refreshLoginBar() {
     loginBtn.style.display = 'none';
     logoutBtn.style.display = '';
   } else {
-    status.textContent = '未ログイン（今は使えます。会社のアカウントでログインすると、担当者名が自動で決まります）';
+    status.textContent = '未ログイン';
     loginBtn.style.display = '';
     logoutBtn.style.display = 'none';
   }
