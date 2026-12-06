@@ -141,6 +141,11 @@
     .news-list-item:last-child { border-bottom: none; }
     .news-list-item .text-btn { padding-left: 0; }
 
+    .warn-notice { margin: 8px 16px 0; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); }
+    .warn-notice .text-btn { padding-left: 0; }
+    #autoupdate-status.msg-ok { color: var(--ok); }
+    #autoupdate-status.msg-ng { color: var(--ng); }
+
     /* ── ログイン ───────────────────────────── */
     .login-bar {
       display: flex; align-items: center; gap: 8px;
@@ -607,6 +612,12 @@
   </div>
 </div>
 
+<!-- 自動更新が入っていない・止まっているとき（autoupdate-status.json の時刻が古い／無い） -->
+<div id="autoupdate-bar" class="notice warn-notice" hidden role="status">
+  <div class="notice-text" id="autoupdate-bar-text"></div>
+  <a class="text-btn" id="autoupdate-bar-link" href="https://claude.ai/artifact/VJYuqvB7wNud8g3ZScMU4j#s4" target="_blank" rel="noopener noreferrer">直し方（セットアップガイドの手順4）</a>
+</div>
+
 <div id="anomaly-banner" class="notice" style="display:none;" role="status">
   <div id="anomaly-banner-text" class="notice-text"></div>
   <button id="anomaly-ack-btn" class="btn">確認済みにする</button>
@@ -782,6 +793,8 @@
 
   <div class="section-title">記録</div>
   <div class="card">
+    <span class="label">自動更新</span>
+    <div class="hint" id="autoupdate-status" style="margin:0 0 12px;">確認しています…</div>
     <label class="label" for="gas-recruiter">担当者名</label>
     <select id="gas-recruiter">
       <option value="">-- 自分の名前を選択 --</option>

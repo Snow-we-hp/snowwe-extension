@@ -14,3 +14,6 @@ modules/
 diary.db
 /*.py
 __pycache__/
+
+# 自動更新が動くたびに書き残す時刻と結果（PC ごと。拡張機能が読んで、パネルと定期連絡に出す）
+autoupdate-status.json
