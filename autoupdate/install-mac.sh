@@ -51,6 +51,17 @@ if [ ${#cands[@]} -gt 1 ]; then
   done
   [ ${#picked[@]} -ge 1 ] && cands=("${picked[@]}")
 fi
+# まだダウンロードしていなければ、デスクトップの snow-we にダウンロードする（ダウンロードと自動更新を1行で）
+if [ ${#cands[@]} -eq 0 ] && [ $# -eq 0 ]; then
+  dest="$HOME/Desktop/snow-we"
+  if [ -e "$dest" ]; then
+    echo "❌ $dest がすでにありますが、拡張機能のフォルダではありません。名前を変えるか捨ててから、もう一度実行してください。"; exit 1
+  fi
+  echo "拡張機能をダウンロードします: $dest"
+  git clone -q "$NEW_REPO" "$dest" || { echo "❌ ダウンロードできませんでした。ネットワークを確認して、もう一度実行してください。"; exit 1; }
+  cands=("$dest")
+  NEW_DOWNLOAD=1
+fi
 if [ ${#cands[@]} -ne 1 ]; then
   echo "❌ 拡張機能のフォルダを1つに決められませんでした（${#cands[@]} 件）。"
   for d in "${cands[@]}"; do echo "   - $d"; done
@@ -122,7 +133,7 @@ cat > "$AGENT" <<PLIST
   <key>ProgramArguments</key>
   <array><string>/usr/bin/open</string><string>-g</string><string>-j</string><string>$APP</string></array>
   <key>StartInterval</key><integer>3600</integer>
-  <key>RunAtLoad</key><false/>
+  <key>RunAtLoad</key><true/>
 </dict>
 </plist>
 PLIST
@@ -130,6 +141,11 @@ launchctl bootout "gui/$(id -u)" "$AGENT" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$AGENT" || { echo "❌ 自動実行の設定に失敗しました。"; exit 1; }
 
 echo ""
-echo "✅ 設定しました。これから1時間ごとに自動で最新版にします。"
+echo "✅ 設定しました。これから1時間ごと（と Mac にログインしたとき）に自動で最新版にします。"
 echo "   新しい版になると、拡張機能は30分以内に自分で読み込み直します。"
 echo "   動いた記録: $LOG"
+if [ "${NEW_DOWNLOAD:-0}" = 1 ]; then
+  echo ""
+  echo "👉 次は Chrome に読み込みます（ガイドの手順3）。chrome://extensions →「パッケージ化されていない拡張機能を読み込む」で、"
+  echo "   次のフォルダを選んでください: $EXT_DIR"
+fi

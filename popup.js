@@ -2971,3 +2971,48 @@ document.addEventListener('DOMContentLoaded', () => {
   $('sheet-back').addEventListener('click', () => { if (_sheetBack) _sheetBack(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
 });
+
+
+// ============================================================
+// 自動更新が動いているか（autoupdate-status.json）
+// ============================================================
+//
+// 自動更新は PC 側の仕組みなので、入れたのに動いていなくても誰も気づけなかった（12/6、Windows で丸1日止まっていた）。
+// 自動更新は動くたびに拡張機能のフォルダへ時刻を書き残すので、それを読んで設定タブに出し、
+// 入っていない・2時間以上動いていないときはパネルの上に知らせる
+const AUTOUPDATE_STALE_HOURS = 2;
+
+function agoText(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return 'たった今';
+  if (m < 60) return `${m}分前`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}時間前`;
+  return `${Math.floor(h / 24)}日前`;
+}
+
+async function renderAutoUpdateStatus() {
+  const res = await chrome.runtime.sendMessage({ type: 'getAutoUpdateStatus' }).catch(() => null);
+  const st = res && res.status;
+  const line = $('autoupdate-status'), bar = $('autoupdate-bar'), barText = $('autoupdate-bar-text');
+  let problem = '';
+  if (!st) {
+    problem = '自動更新が入っていないようです。このままだと新しい版が届かず、スカウトが記録されなくなることがあります。';
+    if (line) { line.textContent = '入っていません（まだ1回も動いていません）'; line.className = 'hint msg-ng'; }
+  } else {
+    const age = Date.now() - Date.parse(st.at);
+    const stale = age > AUTOUPDATE_STALE_HOURS * 3600000;
+    if (st.result !== 'ok') problem = `自動更新がうまく動いていません（${st.message || st.result}）。`;
+    else if (stale) problem = `自動更新が${agoText(age)}から動いていません。PC をスリープから戻した直後なら、しばらく待つと動きます。`;
+    if (line) {
+      line.textContent = problem ? `止まっています（最後に動いたのは${agoText(age)}）` : `動いています（最後の確認 ${agoText(age)}）`;
+      line.className = problem ? 'hint msg-ng' : 'hint msg-ok';
+    }
+  }
+  if (bar) {
+    bar.hidden = !problem;
+    if (problem && barText) barText.textContent = problem;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => { renderAutoUpdateStatus().catch(() => {}); });

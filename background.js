@@ -1270,6 +1270,18 @@ async function getInstallId() {
   return id;
 }
 
+// 自動更新が最後に動いた時刻と結果（自動更新が拡張機能のフォルダに書き残す autoupdate-status.json）。
+// 無ければ null（自動更新が入っていない、またはまだ1回も動いていない）
+async function readAutoUpdateStatus() {
+  try {
+    const res = await fetch(chrome.runtime.getURL('autoupdate-status.json'), { cache: 'no-store' });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const at = Date.parse(j && j.at);
+    return Number.isFinite(at) ? { at: new Date(at).toISOString(), result: String(j.result || ''), message: String(j.message || '') } : null;
+  } catch (_) { return null; }
+}
+
 async function sendHeartbeat(trigger) {
   try {
     await syncRecruiterFromAccount().catch(() => {});
@@ -1299,6 +1311,7 @@ async function sendHeartbeat(trigger) {
 
     let version = '';
     try { version = chrome.runtime.getManifest().version; } catch (_) {}
+    const autoUpdate = await readAutoUpdateStatus();
 
     const res = await fetch(`${SUPABASE_URL}/rest/v1/extension_heartbeats`, {
       method: 'POST',
@@ -1321,6 +1334,9 @@ async function sendHeartbeat(trigger) {
         queued_gas: (store.gasScoutQueue || []).length,
         // 会社の Google アカウントでログインしているか（全員がログインしたかを確かめてから段階Bに進むため）
         auth_email: (store[SUPABASE_AUTH_STORAGE] && store[SUPABASE_AUTH_STORAGE].email) || null,
+        // 自動更新が最後に動いた時刻と結果（運営ボードが、止まっている PC を見つけるため）
+        autoupdate_at: autoUpdate ? autoUpdate.at : null,
+        autoupdate_result: autoUpdate ? autoUpdate.result : null,
       }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -1637,6 +1653,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'supabaseLogout') {
     supabaseLogout().then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'getAutoUpdateStatus') {
+    readAutoUpdateStatus().then(st => sendResponse({ status: st })).catch(() => sendResponse({ status: null }));
     return true;
   }
   if (msg.type === 'botChat') {

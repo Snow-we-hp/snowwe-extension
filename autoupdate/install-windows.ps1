@@ -39,6 +39,17 @@ if ($cands.Count -gt 1) {
   $picked = @($cands | Where-Object { ($prefs -join '') -match [regex]::Escape(($_ -replace '\\', '\\')) })
   if ($picked.Count -ge 1) { $cands = $picked }
 }
+# まだダウンロードしていなければ、デスクトップ（OneDrive と同期していればそちら）の snow-we にダウンロードする
+$newDownload = $false
+if ($cands.Count -eq 0) {
+  $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) 'snow-we'
+  if (Test-Path $dest) { Write-Host "$dest がすでにありますが、拡張機能のフォルダではありません。名前を変えるか捨ててから、もう一度実行してください。"; return }
+  Write-Host "拡張機能をダウンロードします: $dest"
+  git clone -q $NewRepo $dest
+  if ($LASTEXITCODE -ne 0) { Write-Host 'ダウンロードできませんでした。ネットワークを確認して、もう一度実行してください。'; return }
+  $cands = @($dest)
+  $newDownload = $true
+}
 if ($cands.Count -ne 1) {
   Write-Host ("拡張機能のフォルダを1つに決められませんでした（{0} 件）。" -f $cands.Count)
   $cands | ForEach-Object { Write-Host "  - $_" }
@@ -100,3 +111,8 @@ Write-Host ''
 Write-Host '設定しました。これから1時間ごと（電池のときも、PCを開いたときも）に自動で最新版にします。'
 Write-Host '新しい版になると、拡張機能は30分以内に自分で読み込み直します。'
 Write-Host "動いた記録: $log"
+if ($newDownload) {
+  Write-Host ''
+  Write-Host '次は Chrome に読み込みます（ガイドの手順3）。chrome://extensions の「パッケージ化されていない拡張機能を読み込む」で、'
+  Write-Host "次のフォルダを選んでください: $ExtDir"
+}
