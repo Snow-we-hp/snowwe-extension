@@ -70,12 +70,33 @@ $last = Get-Content $log -Tail 1 -ErrorAction SilentlyContinue
 Write-Host "結果: $last"
 if ($last -notmatch '(OK |UPDATED)') { Write-Host '自動更新が動きませんでした。この画面のスクリーンショットをたいちさんに送ってください。'; return }
 
-# 1時間ごとに、画面を出さずに動かす
-$action = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
-if ($action.Length -gt 261) { Write-Host "フォルダの場所が長すぎて自動実行を設定できません: $ExtDir"; return }
-schtasks /Create /TN $TaskName /TR $action /SC HOURLY /F | Out-Null
-if ($LASTEXITCODE -ne 0) { Write-Host '自動実行の設定に失敗しました。この画面のスクリーンショットをたいちさんに送ってください。'; return }
+# 1時間ごとに、画面を出さずに動かす。
+# schtasks /SC HOURLY だけだと、(1) ノートPCを電源につないでいないと動かない（既定で「AC 電源のときだけ」）、
+# (2) スリープ・電源オフの間に過ぎた回は、開いても取り戻さない。実機（12/5 に入れた Windows）で一度も更新されなかった。
+# 電池でも動かし、過ぎた回は開いたときにすぐ動かし、Windows にサインインしたときにも動かす
+$registered = $false
+try {
+  $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 1)
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+  try {
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Trigger @($hourly, $logon) -Settings $settings -Force -ErrorAction Stop | Out-Null
+  } catch {
+    # サインインのときの起動が許されない環境では、1時間ごとだけにする
+    Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Trigger $hourly -Settings $settings -Force -ErrorAction Stop | Out-Null
+  }
+  $registered = $true
+} catch {
+  Write-Host ("（新しい方法で設定できなかったので、前の方法で設定します: {0}）" -f $_.Exception.Message)
+}
+if (-not $registered) {
+  $action = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+  if ($action.Length -gt 261) { Write-Host "フォルダの場所が長すぎて自動実行を設定できません: $ExtDir"; return }
+  schtasks /Create /TN $TaskName /TR $action /SC HOURLY /F | Out-Null
+  if ($LASTEXITCODE -ne 0) { Write-Host '自動実行の設定に失敗しました。この画面のスクリーンショットをたいちさんに送ってください。'; return }
+}
 Write-Host ''
-Write-Host '設定しました。これから1時間ごとに自動で最新版にします。'
+Write-Host '設定しました。これから1時間ごと（電池のときも、PCを開いたときも）に自動で最新版にします。'
 Write-Host '新しい版になると、拡張機能は30分以内に自分で読み込み直します。'
 Write-Host "動いた記録: $log"
