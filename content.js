@@ -1511,12 +1511,41 @@ function positionFromScoutBody(body) {
   return {};
 }
 
+// ポジション名・会社名の書き方から、どの会社のポジションかを決める（分からなければ空）。
+// テンプレート名は「AC）」「Fin）AC_」「DTC）」「アクセンチュア｜」など、本文は「アクセンチュアが求める」と書き方が違うのでそろえる
+const POSITION_FIRMS = [
+  ['アクセンチュア', '^(?:Fin）\\s*)?AC[）)_]|アクセンチュア|^ACES'],
+  ['デロイト', '^DTC|デロイト'],
+  ['EY', '^EY|ＥＹ'],
+  ['PwC', '^PwC|ＰｗＣ'],
+  ['KPMG', '^KPMG'],
+  ['カタリス', 'カタリス'],
+  ['ベイカレント', '^(?:Fin）\\s*)?BC[）)（(]|ベイカレント'],
+  ['フューチャー', 'フューチャー'],
+];
+function firmOfPosition(name) {
+  const t = String(name || '').trim();
+  for (const [firm, re] of POSITION_FIRMS) if (new RegExp(re).test(t)) return firm;
+  return '';
+}
+
 async function positionNameFromBody(body) {
   const g = positionFromScoutBody(body);
   if (!g.phrase) return '';
   const resolved = await resolveTemplateName(g.phrase);
   if (resolved !== g.phrase) return resolved;
   return g.firm ? `${g.firm}｜${g.phrase}` : g.phrase;
+}
+
+// テンプレート名と、本文で名指ししているポジションの会社が食い違うか。
+// 候補者に届いたのは本文なので、食い違えば本文のほうが正しい。
+// 実データで、直前の送信のテンプレート名（カタリス）が、本文はアクセンチュア・EY の次の2人にも付いていた（11/24）。
+// 会社名は「○○が求める」「○○の「△△」ポジション」の形からだけ読む（本文の勤め先「PwCでのご経験」などと取り違えないため）
+function templateConflictsWithBody(templateName, body) {
+  const g = positionFromScoutBody(body);
+  if (!g.phrase || !g.firm) return false;
+  const a = firmOfPosition(templateName), b = firmOfPosition(g.firm);
+  return !!(a && b && a !== b);
 }
 let _lastNotSendRequestAt = 0;
 
@@ -2097,14 +2126,15 @@ function dodaxMemberNumbersIn(text) {
 const UNSURE_CANDIDATE_REMARK = '続けての送信で候補者を確かめられなかった';
 
 // 送信を記録できたときに画面の右下に出す文言
-function recordedMessage(info, recruiter, uncertain, noPosition) {
+function recordedMessage(info, recruiter, uncertain, position) {
   const who = [info && info.company, info && info.age ? `${String(info.age).replace(/[歳才]/g, '')}歳` : '']
     .filter(Boolean).join('・');
   if (uncertain) return `記録しましたが、候補者を確かめられませんでした${who ? `（${who}）` : ''}`;
   if (!recruiter) return `記録しましたが、担当者名が空です${who ? `（${who}）` : ''}`;
-  // テンプレートも本文からも、ポジションが分からなかった。送った本人なら分かるので、次から防げるように伝える
-  if (noPosition) return `記録しましたが、ポジションが分かりませんでした。次からはテンプレートを選んで送ってください${who ? `（${who}）` : ''}`;
-  return `記録しました（${recruiter}${who ? `・${who}` : ''}）`;
+  // テンプレートからも本文からも、ポジションが分からなかった。送った本人なら分かるので、次から防げるように伝える
+  if (position === '') return `記録しましたが、ポジションが分かりませんでした。次からはテンプレートを選んで送ってください${who ? `（${who}）` : ''}`;
+  // 記録したポジションを見せる。選び間違えていれば、その場で気づいて候補者に訂正を送れる
+  return `記録しました（${recruiter}${who ? `・${who}` : ''}）${position ? `ポジション：${position}` : ''}`;
 }
 
 // 2つの時刻（ミリ秒）が、この PC の時計で同じ日か
@@ -2157,6 +2187,15 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
   // テンプレートではなくこの値になっており、連続する行で同じ名前が並んでいた。
   // 送信画面から読めたテンプレート名だけを使い、読めなければ空欄にする
   let positionName = templateName || '';
+  if (positionName && templateConflictsWithBody(positionName, templateRaw)) {
+    let fromBody = '';
+    try { fromBody = await positionNameFromBody(templateRaw); } catch (_) {}
+    if (fromBody) {
+      console.log('[Snow-we] テンプレートと本文のポジションが食い違うため本文を採用:', positionName, '→', fromBody);
+      positionName = fromBody;
+      try { reportRecordFailure('テンプレートと本文のポジションが食い違う（本文で記録）', { buttonText: _lastButtonText }); } catch (_) {}
+    }
+  }
   if (!positionName) {
     // テンプレートを選ばずに送った（またはテンプレート名を読めなかった）ときは、本文から読む
     let fromBody = '';
@@ -2298,7 +2337,7 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
       // ここで退避を消さないと、次回の再送で二重に送られてしまう
       unstashRecord(supabasePayload.candidateId);
       // 送るたびに「記録しました」と出す。12/1 から日別シートを数えないので、これが出なければその場で気づけるようにする
-      try { showAutoStatus(recordedMessage(info, sharedRecruiter, opts && opts.forceNew, !positionName), 8000); } catch (_) {}
+      try { showAutoStatus(recordedMessage(info, sharedRecruiter, opts && opts.forceNew, positionName), 8000); } catch (_) {}
     } catch (e) {
       // 拡張機能を更新・再読み込みすると、開いたままのタブの内容は拡張機能から
       // 切り離され、ここが必ず失敗する。退避は済んでいるので記録は失われない
