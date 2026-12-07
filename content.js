@@ -2716,10 +2716,40 @@ function isDodaxSingleCandidatePage(pathname) {
   return /\/scout\/sent|\/member\/resume\//.test(pathname || location.pathname);
 }
 
+// doda X のスカウト送信画面・レジュメ画面の見出し（「00324721 / 39歳 男性 埼玉県 現職 3社 1,000〜1,199万円」）から、
+// 年齢・性別・地域・年収を読む。
+// 前は、ページ全体の文字で最初に出てくる「8桁の番号＋◯歳」や先頭の「◯◯県」を使っていた。
+// 前に見ていた画面の別の人の見出しがページに残っていると、その人の年齢・地域になる。
+// 実機で、画面の39歳・埼玉県の人について、相談タブが「44歳・福岡県在住」と答えた（12/7）。
+// 宛先の会員番号（送信画面）か、ページにある会員番号が1つだけのとき（レジュメ画面）、その番号の見出しだけを読む。
+function dodaxHeaderBasics(bodyText) {
+  const text = bodyText != null ? bodyText : (document.body.innerText || '');
+  const to = text.match(/宛先[\s　]*(\d{8})/);
+  const nums = to ? [to[1]] : [...new Set(dodaxMemberNumbersIn(text))];
+  if (nums.length !== 1) return null;
+  const num = nums[0];
+  for (let from = 0; ;) {
+    const i = text.indexOf(num, from);
+    if (i < 0) return null;
+    const win = text.slice(i + num.length, i + num.length + 120);
+    const age = win.match(/^[\s\S]{0,40}?(\d{2,3})歳/);
+    if (age) {
+      const out = { age: `${age[1]}歳` };
+      const g = win.match(/(男性|女性)/); if (g) out.gender = g[1];
+      const pref = win.match(/(北海道|東京都|大阪府|京都府|[一-龥]{2,3}県)/); if (pref) out.area = pref[1];
+      const inc = win.match(/(\d[\d,]*\s*[〜~～\-－]\s*\d[\d,]*\s*万円)/); if (inc) out.income = inc[1].replace(/\s+/g, '');
+      return out;
+    }
+    from = i + num.length;
+  }
+}
+
 // 相談タブに渡す、候補者の見出しの基本情報（年齢・性別・地域・年収）。
 // 経歴の本文（extractProfile）には入らないことが多く、ボットが「年齢は分からない」と答えていたため
 function candidateBasics(panel) {
   try {
+    // doda X の1人の画面は、見出しだけから読む。読めなければ空にする（ほかの人の値を渡すよりよい）
+    if (getPlatform() === 'dodax' && isDodaxSingleCandidatePage()) return dodaxHeaderBasics() || {};
     const out = {};
     if (panel) {
       const info = extractBasicInfo(panel);
@@ -2757,7 +2787,9 @@ function extractBasicInfo(cardEl) {
   // 1.90.0 で doda X の年齢が空になった4件は、すべてこの画面からの送信だった（11/9）
   if (getPlatform() === 'dodax' && isDodaxSingleCandidatePage()) {
     const bodyText = document.body.innerText || '';
-    const header = bodyText.match(/\b\d{8}\b[\s\S]{0,60}?(\d{2,3})歳/);
+    // 宛先の会員番号の見出しから読む（ページに残った別の人の見出しを拾わない。dodaxHeaderBasics）
+    const hb = dodaxHeaderBasics(bodyText);
+    const header = hb ? hb.age.match(/(\d{2,3})歳/) : null;
     if (header) ageMatch = header;
     else if (!ageMatch) {
       // 見出しに会員番号が無い形でも、「34歳」だけの行が1つなら、それが候補者の年齢
