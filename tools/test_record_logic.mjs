@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'NOT_SEND_REQUESTS'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'POSITION_FIRMS', 'firmOfPosition', 'templateConflictsWithBody', 'NOT_SEND_REQUESTS'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -57,7 +57,9 @@ t('同じ日かどうか（この PC の時計で）', () => {
 t('記録できたときの文言（担当者・会社・年齢）。担当者が空・候補者を確かめられなかったときは注意を出す', () => {
   assert.equal(api.recordedMessage({ company: '日本製鉄株式会社', age: '40歳' }, 'たいち', false), '記録しました（たいち・日本製鉄株式会社・40歳）');
   assert.equal(api.recordedMessage({}, 'たいち', false), '記録しました（たいち）');
-  assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', false, true).startsWith('記録しましたが、ポジションが分かりませんでした'));
+  assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', false, '').startsWith('記録しましたが、ポジションが分かりませんでした'));
+  assert.equal(api.recordedMessage({ company: 'NEC', age: '40' }, 'たいち', false, 'AC）セキュリティコンサルタント - TEC'),
+    '記録しました（たいち・NEC・40歳）ポジション：AC）セキュリティコンサルタント - TEC');
   assert.ok(api.recordedMessage({ company: 'NEC' }, '', false).startsWith('記録しましたが、担当者名が空です'));
   assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', true).startsWith('記録しましたが、候補者を確かめられませんでした'));
 });
@@ -198,6 +200,23 @@ t('Greenのメッセージ画面からの返信はスカウトとして数えな
   assert.ok(re.test('https://www.green-japan.com/green_compass/apis/v1/agent/message_threads/6107396/messages'));
   assert.ok(!re.test('https://www.green-japan.com/green_compass/apis/v1/agent/scouts'));
   assert.ok(!re.test('https://www.green-japan.com/green_compass/apis/v1/agent/message_threads/6107396/messages/read'));
+});
+
+t('テンプレートと本文のポジションの会社が食い違うときだけ本文を正とする（11/24 の実例）。勤め先の会社名とは取り違えない', () => {
+  assert.equal(api.firmOfPosition('AC）セキュリティコンサルタント - TEC'), 'アクセンチュア');
+  assert.equal(api.firmOfPosition('Fin）AC_戦略コンサル'), 'アクセンチュア');
+  assert.equal(api.firmOfPosition('DTC(マーケ)'), 'デロイト');
+  assert.equal(api.firmOfPosition('Fin）BC（名古屋）'), 'ベイカレント');
+  assert.equal(api.firmOfPosition('Snow-we'), '');
+  const head = '貴方様のご経歴を拝見し、';
+  assert.equal(api.templateConflictsWithBody('カタリス（戦略コンサルタント）', head + 'アクセンチュアが求めるセキュリティコンサルタントのポジションに高い親和性を感じ'), true);
+  assert.equal(api.templateConflictsWithBody('カタリス（戦略コンサルタント）', head + 'EYが求める金融リスクコンサルタントのポジションに高い親和性を感じ'), true);
+  assert.equal(api.templateConflictsWithBody('AC）セキュリティコンサルタント - TEC', head + 'アクセンチュアが求めるセキュリティコンサルタントのポジションに'), false);
+  assert.equal(api.templateConflictsWithBody('DTC）マーケティング', head + 'デロイトが求めるCustomer Strategy Operationのポジションに'), false);
+  // 本文に勤め先として別の会社が出るだけなら食い違いではない
+  assert.equal(api.templateConflictsWithBody('AC）戦略コンサルタント', 'PwCコンサルティングでのご経験を拝見し、ぜひご紹介したく'), false);
+  // 会社が分からないテンプレート名（Snow-we など）では決めない
+  assert.equal(api.templateConflictsWithBody('Snow-we', head + 'アクセンチュアが求めるセキュリティコンサルタントのポジションに'), false);
 });
 
 console.log(`\n${n} 件 OK`);
