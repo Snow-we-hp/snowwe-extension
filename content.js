@@ -2750,32 +2750,15 @@ function candidateBasics(panel) {
   try {
     // doda X の1人の画面は、見出しだけから読む。読めなければ空にする（ほかの人の値を渡すよりよい）
     if (getPlatform() === 'dodax' && isDodaxSingleCandidatePage()) return dodaxHeaderBasics() || {};
+    // ほかの媒体は、年齢だけを渡す（媒体ごとの読み取り extractBasicInfo。送信の記録と同じもの）。
+    // 性別・地域・年収は、媒体ごとに画面の形が違い、形を確かめた読み方が無い。前はページの先頭の
+    // 「◯◯県」などを推測で拾っていて、一覧のほかの人・前の画面の人・経歴の文の県になることがあった
+    // （doda X 12/7 の実例）。推測の値を渡すと、ボットはそれを事実として答える。渡さなければ、
+    // ボットは経歴の本文から読むか「分からない」と答える。媒体ごとの形を確かめたら、ここに足す。
     // 候補者の欄が見つからないときは、ページ全体からは読まない。
-    // ページには一覧のほかの人や前の画面の人の見出しが残っていることがあり、その人の値になる（doda X 12/7 の実例）
     if (!panel) return {};
-    return basicsFromPanelText((panel.innerText || ''), (() => {
-      const info = extractBasicInfo(panel);
-      return info && info.age ? String(info.age).replace(/歳$/, '') + '歳' : '';
-    })());
-  } catch (_) { return {}; }
-}
-
-// 候補者の欄の文字から、見出しの基本情報を読む。
-// 地域・年収は、年齢の近く（見出しの並び）だけで探す。欄の先頭から探すと、
-// 経歴の文の「神奈川県警」「埼玉県庁」や、別の人の見出しの県を拾うことがある。
-function basicsFromPanelText(text, ageFromCard) {
-  try {
-    const out = {};
-    const head = String(text || '').slice(0, 600);
-    if (ageFromCard) out.age = ageFromCard;
-    if (!out.age) { const m = head.match(/(\d{2})歳/); if (m) out.age = `${m[1]}歳`; }
-    const at = out.age ? head.indexOf(out.age) : -1;
-    const near = at >= 0 ? head.slice(Math.max(0, at - 80), at + 120) : head.slice(0, 200);
-    const g = near.match(/(男性|女性)/); if (g) out.gender = g[1];
-    const pref = near.match(/(北海道|東京都|大阪府|京都府|[一-龥]{2,3}県)/); if (pref) out.area = pref[1];
-    const inc = near.match(/(\d[\d,]*\s*[〜~～\-－]\s*\d[\d,]*\s*万円|年収[^\n]{0,6}?\d[\d,]*\s*万円)/);
-    if (inc) out.income = inc[1].replace(/\s+/g, '');
-    return out;
+    const info = extractBasicInfo(panel);
+    return info && info.age ? { age: String(info.age).replace(/歳$/, '') + '歳' } : {};
   } catch (_) { return {}; }
 }
 
