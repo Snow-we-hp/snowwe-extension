@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'NOT_SEND_REQUESTS'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -57,6 +57,7 @@ t('同じ日かどうか（この PC の時計で）', () => {
 t('記録できたときの文言（担当者・会社・年齢）。担当者が空・候補者を確かめられなかったときは注意を出す', () => {
   assert.equal(api.recordedMessage({ company: '日本製鉄株式会社', age: '40歳' }, 'たいち', false), '記録しました（たいち・日本製鉄株式会社・40歳）');
   assert.equal(api.recordedMessage({}, 'たいち', false), '記録しました（たいち）');
+  assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', false, true).startsWith('記録しましたが、ポジションが分かりませんでした'));
   assert.ok(api.recordedMessage({ company: 'NEC' }, '', false).startsWith('記録しましたが、担当者名が空です'));
   assert.ok(api.recordedMessage({ company: 'NEC' }, 'たいち', true).startsWith('記録しましたが、候補者を確かめられませんでした'));
 });
@@ -152,6 +153,51 @@ t('見出しの言葉が無くても、年齢と同じ見出しの行の都道�
   assert.equal(api.residenceNearAge(panel2, '41歳'), '');
   // 1つの文字にまとまっている見出し（doda X の形）
   assert.equal(api.residenceNearAge(el([el('39歳 | 男性 | 埼玉県 | 現職 | 3社'), career]), '39歳'), '埼玉県');
+});
+
+
+t('テンプレートを選ばずに送ったスカウトは、本文からポジション名を読む（12/1〜12/5 の実際の書き方）', () => {
+  const intro = '初めまして。\n\nハイクラス転職エージェント、株式会社Snow-we.Inc代表の桝井と申します。\n\n';
+  const f = b => JSON.parse(JSON.stringify(api.positionFromScoutBody(b)));
+  assert.deepEqual(f(intro + '貴方様のご経歴を拝見し、アクセンチュアが求めるBPO業務改革コンサルタントのポジションに高い親和性を感じ、ご連絡いたしました。'),
+    { firm: 'アクセンチュア', phrase: 'BPO業務改革コンサルタント' });
+  assert.deepEqual(f(intro + '貴方様のご経歴を拝見し、EYが求める【TC-Digital Engineering】DXコンサルタントのポジションに高い親和性を感じ'),
+    { firm: 'EY', phrase: '【TC-Digital Engineering】DXコンサルタント' });
+  assert.deepEqual(f(intro + '貴方様のご経歴を拝見し、デロイトが求めるTMT（半導体スペシャリスト）のポジションに'),
+    { firm: 'デロイト', phrase: 'TMT（半導体スペシャリスト）' });
+  assert.deepEqual(f(intro + 'このポジションやその他にも多くの可能性があると感じます。\n\n【ポジション詳細：製造業・物流プロセスDXコンサルタント】\n◆業務内容'),
+    { phrase: '製造業・物流プロセスDXコンサルタント' });
+  assert.deepEqual(f(intro + '【UIUXデザイナーのポジションに関して】\n◆業務内容'), { phrase: 'UIUXデザイナー' });
+  assert.deepEqual(f(intro + 'アクセンチュアが今最も注力しているポジションの一つである「Data & AIコンサルタント」のポジションに推薦させて頂きたく'),
+    { phrase: 'Data & AIコンサルタント' });
+  assert.deepEqual(f(intro + '本ポジションでは、人事制度や業務改革に携わります。\n\n【募集ポジション】\nHR Transformation\n（HR部門効率化 / 高度化・HRシステム構想等の人事機能変革領域）\n\n◆ポジション概要'),
+    { phrase: 'HR Transformation（HR部門効率化 / 高度化・HRシステム構想等の人事機能変革領域）' });
+});
+
+t('ほかによくある書き方も読む。名前を指していない本文（会社紹介など）・空の本文は決めつけない', () => {
+  const f = b => JSON.parse(JSON.stringify(api.positionFromScoutBody(b)));
+  assert.deepEqual(f('ご経歴を拝見し、アクセンチュアの「人事・組織コンサルタント」ポジションでご活躍いただける可能性を感じ、ご連絡いたしました。'),
+    { firm: 'アクセンチュア', phrase: '人事・組織コンサルタント' });
+  assert.deepEqual(f('その他ご経歴を拝見し、アクセンチュアの「銀行領域」コンサルタントポジションが求める人財要件に高い親和性を感じ'),
+    { firm: 'アクセンチュア', phrase: '銀行領域コンサルタント' });
+  assert.deepEqual(f('ご経歴を拝見し、アクセンチュアのライフサイエンス領域のコンサルタントポジションが求める人財要件に非常に高い親和性を感じ'),
+    { firm: 'アクセンチュア', phrase: 'ライフサイエンス領域のコンサルタント' });
+  const general = '候補者様\n\n初めまして！\nハイクラス転職エージェント、株式会社Snow-we.Inc代表の桝井と申します。\n\n'
+    + '単なる求人のご紹介ではなく、これまでのキャリアの価値を紐解きます。\n'
+    + '「どの企業・ポジションであれば市場価値を最大化できるのか」という部分まで含めて、丁寧にご支援したいと考えております。\n'
+    + 'ポジション詳細のご紹介の前に、少しだけ弊社と当方のご紹介をさせてください。\n'
+    + '当方の経験上、面接次第ではありますが、かなり高い確度で本ポジションにてオファーが出ると感じます。\n';
+  assert.deepEqual(f(general), {});
+  assert.deepEqual(f('ご連絡ありがとうございます。ぜひ、一度まずはカジュアルにオンライン面談しましょう。'), {});
+  assert.deepEqual(f(''), {});
+  assert.deepEqual(f(undefined), {});
+});
+
+t('Greenのメッセージ画面からの返信はスカウトとして数えない（スカウト送信の通信は別）', () => {
+  const re = api.NOT_SEND_REQUESTS.green;
+  assert.ok(re.test('https://www.green-japan.com/green_compass/apis/v1/agent/message_threads/6107396/messages'));
+  assert.ok(!re.test('https://www.green-japan.com/green_compass/apis/v1/agent/scouts'));
+  assert.ok(!re.test('https://www.green-japan.com/green_compass/apis/v1/agent/message_threads/6107396/messages/read'));
 });
 
 console.log(`\n${n} 件 OK`);
