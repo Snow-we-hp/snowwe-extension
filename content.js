@@ -1454,6 +1454,9 @@ const NOT_SEND_REQUESTS = {
   dodax: /\/(?:iapi\/message\/saveByCorporate|bff\/message\/send)(?:\?|$)/,
   // ビズリーチの返信。スカウト送信（/v1/api/send-scout）とは別の通信
   bizreach: /\/v1\/api\/send-message(?:\?|$)/,
+  // Greenの返信（メッセージ画面）。12/1に面談日程の返信が1件スカウトとして記録されており、
+  // そのときの通信がこれだった（スカウト送信は /agent/scouts で別）
+  green: /\/green_compass\/apis\/v1\/agent\/message_threads\/\d+\/messages(?:\?|$)/,
 };
 
 // 送信ではないと分かっている通信。報告しない。
@@ -1478,6 +1481,43 @@ const IGNORED_REQUESTS = {
   // 記録できているため、報告だけ止めて仕組みは変えない
   green: /\/green_compass\/apis\/v1\/agent\/(?:scouts|scout_templates)/,
 };
+
+// テンプレートを選ばずに送ったスカウトでも、本文にはポジション名が書いてあることが多い。
+// 実データ（11/16〜12/6）でポジションが空だったビズリーチ9件は、すべて本文に名前があった。
+// 書き方は人・テンプレートごとにばらばらなので、「○○のポジション」と名前をはっきり指している型だけを読む：
+//   「アクセンチュアが求める○○のポジション」「アクセンチュアの「○○」ポジション」
+//   「アクセンチュアの○○ポジションが求める」「【ポジション詳細：○○】」「【○○のポジションに関して】」
+//   「【募集ポジション】」の次の行、「「○○」のポジション」
+// 名前が読めないときは決めつけない（空のまま残し、失敗の記録に出す）。
+// 「名前が無い本文は会社紹介」とみなすと、実データで数百件の別の書き方を取り違えるため
+function positionFromScoutBody(body) {
+  const text = String(body || '').replace(/\r/g, '');
+  const clean = s => (s || '').replace(/[「」]/g, '').replace(/\s+/g, ' ').trim();
+  const FIRM = '([A-Za-z゠-ヿ一-鿿＆&・]{1,20})';
+  let m = text.match(/【ポジション詳細[：:]\s*([^】\n]{2,80})】/);
+  if (m) return { phrase: clean(m[1]) };
+  m = text.match(/【募集ポジション】[ \t　]*\n?[ \t　]*([^\n]{2,80})(?:\n[ \t　]*([（(][^\n]{1,80}[）)]))?/);
+  if (m && !/^[◆【]/.test(m[1])) return { phrase: clean(m[1] + (m[2] || '')) };
+  m = text.match(/【([^】\n]{2,80}?)のポジションに関して】/);
+  if (m) return { phrase: clean(m[1]) };
+  m = text.match(new RegExp(FIRM + 'が求める\\s*([^\\n。]{2,80}?)\\s*のポジション'));
+  if (m) return { firm: m[1], phrase: clean(m[2]) };
+  m = text.match(new RegExp(FIRM + 'の(「[^」\\n]{2,50}」[^、。\\n]{0,20}?)\\s*の?ポジション'));
+  if (m) return { firm: m[1], phrase: clean(m[2]) };
+  m = text.match(new RegExp(FIRM + 'の([^、。「」\\n]{2,50}?)ポジションが求める'));
+  if (m) return { firm: m[1], phrase: clean(m[2]) };
+  m = text.match(/「([^」\n]{2,60})」のポジション/);
+  if (m) return { phrase: clean(m[1]) };
+  return {};
+}
+
+async function positionNameFromBody(body) {
+  const g = positionFromScoutBody(body);
+  if (!g.phrase) return '';
+  const resolved = await resolveTemplateName(g.phrase);
+  if (resolved !== g.phrase) return resolved;
+  return g.firm ? `${g.firm}｜${g.phrase}` : g.phrase;
+}
 let _lastNotSendRequestAt = 0;
 
 function isNetHookAlive() {
@@ -2057,11 +2097,13 @@ function dodaxMemberNumbersIn(text) {
 const UNSURE_CANDIDATE_REMARK = '続けての送信で候補者を確かめられなかった';
 
 // 送信を記録できたときに画面の右下に出す文言
-function recordedMessage(info, recruiter, uncertain) {
+function recordedMessage(info, recruiter, uncertain, noPosition) {
   const who = [info && info.company, info && info.age ? `${String(info.age).replace(/[歳才]/g, '')}歳` : '']
     .filter(Boolean).join('・');
   if (uncertain) return `記録しましたが、候補者を確かめられませんでした${who ? `（${who}）` : ''}`;
   if (!recruiter) return `記録しましたが、担当者名が空です${who ? `（${who}）` : ''}`;
+  // テンプレートも本文からも、ポジションが分からなかった。送った本人なら分かるので、次から防げるように伝える
+  if (noPosition) return `記録しましたが、ポジションが分かりませんでした。次からはテンプレートを選んで送ってください${who ? `（${who}）` : ''}`;
   return `記録しました（${recruiter}${who ? `・${who}` : ''}）`;
 }
 
@@ -2114,14 +2156,19 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
   // 上書きされていた。実データでdoda X 40件・LinkedIn 10件の記録が、送信画面の
   // テンプレートではなくこの値になっており、連続する行で同じ名前が並んでいた。
   // 送信画面から読めたテンプレート名だけを使い、読めなければ空欄にする
-  const positionName = templateName || '';
+  let positionName = templateName || '';
   if (!positionName) {
-    // 空欄が続くようなら、その媒体の送信画面からテンプレートを読めていない。
-    // 気づけるように残す（30分に1回まで）
+    // テンプレートを選ばずに送った（またはテンプレート名を読めなかった）ときは、本文から読む
+    let fromBody = '';
+    try { fromBody = await positionNameFromBody(templateRaw); } catch (_) {}
+    positionName = fromBody;
+    // 空欄が続くようなら、その媒体の送信画面からテンプレートも本文も読めていない。
+    // 本文から読んだときも、読み方が合っているかを後で確かめられるよう残す（30分に1回まで）
     try {
       if (Date.now() - (window.__snowwePosReportedAt || 0) > 30 * 60 * 1000) {
         window.__snowwePosReportedAt = Date.now();
-        reportRecordFailure('記録はできたがポジションを取れない', { buttonText: _lastButtonText });
+        reportRecordFailure(positionName ? 'ポジションを本文から読んだ' : '記録はできたがポジションを取れない',
+          { buttonText: _lastButtonText });
       }
     } catch (_) {}
   }
@@ -2251,7 +2298,7 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
       // ここで退避を消さないと、次回の再送で二重に送られてしまう
       unstashRecord(supabasePayload.candidateId);
       // 送るたびに「記録しました」と出す。12/1 から日別シートを数えないので、これが出なければその場で気づけるようにする
-      try { showAutoStatus(recordedMessage(info, sharedRecruiter, opts && opts.forceNew), 5000); } catch (_) {}
+      try { showAutoStatus(recordedMessage(info, sharedRecruiter, opts && opts.forceNew, !positionName), 8000); } catch (_) {}
     } catch (e) {
       // 拡張機能を更新・再読み込みすると、開いたままのタブの内容は拡張機能から
       // 切り離され、ここが必ず失敗する。退避は済んでいるので記録は失われない
