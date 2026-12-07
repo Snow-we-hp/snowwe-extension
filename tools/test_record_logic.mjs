@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'basicsFromPanelText'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -115,6 +115,14 @@ t('doda X の送信画面の基本情報は、宛先の会員番号の見出し�
   // 宛先が無いレジュメ画面は、会員番号が1つだけのときに限る
   assert.equal(api.dodaxHeaderBasics('00811111\n44歳\n00324721\n39歳')?.age, undefined);
   assert.equal(api.dodaxHeaderBasics('00324721\n39歳 男性 埼玉県').age, '39歳');
+});
+
+t('ほかの媒体の基本情報は、候補者の欄の年齢の近くだけから読む（経歴の文の県を拾わない）', () => {
+  const panel = ['山田 太郎', '41歳 / 男性 / 千葉県', '年収 900万円', '職務経歴', '2015年 埼玉県庁に入庁'].join('\n');
+  assert.deepEqual({ ...api.basicsFromPanelText(panel, '') }, { age: '41歳', gender: '男性', area: '千葉県', income: '年収900万円' });
+  // 見出しに県が無ければ、経歴の文の県は使わない
+  const noArea = ['41歳 男性', 'x'.repeat(150), '2015年 埼玉県庁に入庁'].join('\n');
+  assert.equal(api.basicsFromPanelText(noArea, '').area, undefined);
 });
 
 console.log(`\n${n} 件 OK`);
