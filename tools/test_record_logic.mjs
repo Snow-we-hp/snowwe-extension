@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -117,5 +117,14 @@ t('doda X の送信画面の基本情報は、宛先の会員番号の見出し�
   assert.equal(api.dodaxHeaderBasics('00324721\n39歳 男性 埼玉県').age, '39歳');
 });
 
+
+t('住まいは、居住地・現住所などの欄の見出しのすぐ後ろの都道府県だけ読む', () => {
+  assert.equal(api.residenceFromPanelText('41歳 男性\n居住地：千葉県\n希望勤務地：東京都'), '千葉県');
+  assert.equal(api.residenceFromPanelText('現住所\n神奈川県横浜市'), '神奈川県');
+  assert.equal(api.residenceFromPanelText('住所 | 大阪府'), '大阪府');
+  assert.equal(api.residenceFromPanelText('お住まい: 海外'), '海外');
+  // 見出しが無ければ、希望勤務地や経歴の文の県は採らない
+  assert.equal(api.residenceFromPanelText('希望勤務地：東京都・埼玉県\n2015年 埼玉県庁に入庁\n本社住所 東京都港区'), '');
+});
 
 console.log(`\n${n} 件 OK`);

@@ -2744,21 +2744,44 @@ function dodaxHeaderBasics(bodyText) {
   }
 }
 
+// 都道府県（媒体で候補者が選ぶ住まいの値）
+const PREFECTURES = ['北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県',
+  '埼玉県', '千葉県', '東京都', '神奈川県', '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県',
+  '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県', '鳥取県', '島根県',
+  '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県', '熊本県',
+  '大分県', '宮崎県', '鹿児島県', '沖縄県', '海外'];
+
+// 候補者の欄の「居住地：東京都」のような、住まいの欄の値を読む。
+// 媒体ごとに画面の並びは違うが、住まいは都道府県から選ぶ欄で、見出しの言葉はどこも似ている。
+// 見出しのすぐ後ろ（空白・コロン・改行だけを挟む）の都道府県だけを採る。
+// 「希望勤務地」や経歴の文の県は採らない。見出しが無ければ空（推測しない）
+function residenceFromPanelText(text) {
+  const t = String(text || '').normalize('NFKC');
+  const re = new RegExp(`(?:居住地|現住所|現在の住所|お住まい|住まい|居住都道府県|(?:^|\\n)\\s*住所)[\\s:：|｜/]*(${PREFECTURES.join('|')})`);
+  const m = t.match(re);
+  return m ? m[1] : '';
+}
+
 // 相談タブに渡す、候補者の見出しの基本情報（年齢・性別・地域・年収）。
 // 経歴の本文（extractProfile）には入らないことが多く、ボットが「年齢は分からない」と答えていたため
 function candidateBasics(panel) {
   try {
     // doda X の1人の画面は、見出しだけから読む。読めなければ空にする（ほかの人の値を渡すよりよい）
     if (getPlatform() === 'dodax' && isDodaxSingleCandidatePage()) return dodaxHeaderBasics() || {};
-    // ほかの媒体は、年齢だけを渡す（媒体ごとの読み取り extractBasicInfo。送信の記録と同じもの）。
+    // ほかの媒体は、年齢と住まいを渡す（年齢は媒体ごとの読み取り extractBasicInfo。送信の記録と同じもの）。
     // 性別・地域・年収は、媒体ごとに画面の形が違い、形を確かめた読み方が無い。前はページの先頭の
     // 「◯◯県」などを推測で拾っていて、一覧のほかの人・前の画面の人・経歴の文の県になることがあった
     // （doda X 12/7 の実例）。推測の値を渡すと、ボットはそれを事実として答える。渡さなければ、
     // ボットは経歴の本文から読むか「分からない」と答える。媒体ごとの形を確かめたら、ここに足す。
     // 候補者の欄が見つからないときは、ページ全体からは読まない。
     if (!panel) return {};
+    const out = {};
     const info = extractBasicInfo(panel);
-    return info && info.age ? { age: String(info.age).replace(/歳$/, '') + '歳' } : {};
+    if (info && info.age) out.age = String(info.age).replace(/歳$/, '') + '歳';
+    // 住まいは、欄の見出し（居住地・現住所など）のすぐ後ろの都道府県だけ
+    const area = residenceFromPanelText(panel.innerText || '');
+    if (area) out.area = area;
+    return out;
   } catch (_) { return {}; }
 }
 
