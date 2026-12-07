@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -125,6 +125,33 @@ t('住まいは、居住地・現住所などの欄の見出しのすぐ後ろ�
   assert.equal(api.residenceFromPanelText('お住まい: 海外'), '海外');
   // 見出しが無ければ、希望勤務地や経歴の文の県は採らない
   assert.equal(api.residenceFromPanelText('希望勤務地：東京都・埼玉県\n2015年 埼玉県庁に入庁\n本社住所 東京都港区'), '');
+});
+
+// 画面の要素の代わり（innerText・children・parentElement・querySelectorAll だけ）
+function el(textOrKids) {
+  const node = { children: [], parentElement: null };
+  if (typeof textOrKids === 'string') node.own = textOrKids;
+  else { node.children = textOrKids; textOrKids.forEach(c => { c.parentElement = node; }); }
+  Object.defineProperty(node, 'innerText', { get() { return node.own != null ? node.own : node.children.map(c => c.innerText).join('\n'); } });
+  node.querySelectorAll = () => { const out = []; const walk = n => n.children.forEach(c => { out.push(c); walk(c); }); walk(node); return out; };
+  return node;
+}
+
+t('見出しの言葉が無くても、年齢と同じ見出しの行の都道府県を住まいとして読む', () => {
+  assert.equal(api.prefectureTokenIn('41歳 | 男性 | 千葉県 | 現職'), '千葉県');
+  assert.equal(api.prefectureTokenIn('41歳 / 東京都港区'), '東京都');
+  assert.equal(api.prefectureTokenIn('2015年 埼玉県庁に入庁'), '');
+  assert.equal(api.prefectureTokenIn('東京都・神奈川県'), '');
+
+  const header = el([el('山田 太郎'), el([el('41歳'), el('男性'), el('千葉県')])]);
+  const career = el([el('職務経歴'), el('2015年 埼玉県庁に入庁。' + 'x'.repeat(400)), el('希望勤務地'), el('東京都')]);
+  const panel = el([header, career]);
+  assert.equal(api.residenceNearAge(panel, '41歳'), '千葉県');
+  // 見出しの行に都道府県が無ければ、経歴や希望勤務地の県は採らない
+  const panel2 = el([el([el('41歳'), el('男性')]), career]);
+  assert.equal(api.residenceNearAge(panel2, '41歳'), '');
+  // 1つの文字にまとまっている見出し（doda X の形）
+  assert.equal(api.residenceNearAge(el([el('39歳 | 男性 | 埼玉県 | 現職 | 3社'), career]), '39歳'), '埼玉県');
 });
 
 console.log(`\n${n} 件 OK`);

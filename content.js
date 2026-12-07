@@ -2762,6 +2762,49 @@ function residenceFromPanelText(text) {
   return m ? m[1] : '';
 }
 
+// 見出しの行（「41歳 / 男性 / 千葉県」）の文字から、都道府県だけの語を読む。
+// 区切り（空白・｜・／・・・、）で分けた語が、都道府県名か「都道府県名＋市区町村」（12字以内）のものだけ。
+// 「埼玉県庁に入庁」のような文は採らない。2つ以上の都道府県があれば決めない
+function prefectureTokenIn(text) {
+  const tokens = String(text || '').normalize('NFKC').split(/[\s|｜/／・,、()（）\[\]【】]+/).filter(Boolean);
+  const found = new Set();
+  for (const tok of tokens) {
+    if (tok.length > 12) continue;
+    const p = PREFECTURES.find(x => tok === x || (tok.startsWith(x) && /[市区町村郡]$/.test(tok)));
+    if (p) found.add(p);
+  }
+  return found.size === 1 ? [...found][0] : '';
+}
+
+// 候補者の欄で、年齢が書いてある要素から外へ1段ずつ広げ、見出しの行のまとまり（300字以内）の中の
+// 都道府県を読む。媒体は住まいを都道府県から選ばせ、見出しの言葉を付けずに年齢・性別と並べて出すことが多い
+// （doda X の「39歳 | 男性 | 埼玉県」）。画面の並びは媒体ごとに違うので、年齢の要素を手がかりにする。
+const HEADER_BLOCK_MAX_CHARS = 300;
+function residenceNearAge(panel, age) {
+  if (!panel || !panel.querySelectorAll) return '';
+  const ageRe = /(^|[\s|｜/／・,、])(\d{2,3})\s*歳($|[\s|｜/／・,、])/;
+  const all = [...panel.querySelectorAll('*')];
+  // 年齢を含む、いちばん小さい要素（子要素に年齢を含むものが無い要素）
+  const ageEls = all.filter(el => {
+    // innerText は重いので、年齢らしい文字を含む要素（年齢の要素とその外側だけ）に絞ってから読む
+    if (el.textContent != null && !/\d\s*歳/.test(el.textContent)) return false;
+    const t = (el.innerText || el.textContent || '').normalize('NFKC');
+    const m = t.match(ageRe);
+    if (!m || (age && `${m[2]}歳` !== age)) return false;
+    return ![...(el.children || [])].some(c => ageRe.test((c.innerText || c.textContent || '').normalize('NFKC')));
+  });
+  for (const ageEl of ageEls.slice(0, 3)) {
+    for (let box = ageEl; box && box !== panel.parentElement; box = box.parentElement) {
+      const t = box.innerText || box.textContent || '';
+      if (t.length > HEADER_BLOCK_MAX_CHARS) break;
+      const p = prefectureTokenIn(t);
+      if (p) return p;
+      if (box === panel) break;
+    }
+  }
+  return '';
+}
+
 // 相談タブに渡す、候補者の見出しの基本情報（年齢・性別・地域・年収）。
 // 経歴の本文（extractProfile）には入らないことが多く、ボットが「年齢は分からない」と答えていたため
 function candidateBasics(panel) {
@@ -2778,8 +2821,8 @@ function candidateBasics(panel) {
     const out = {};
     const info = extractBasicInfo(panel);
     if (info && info.age) out.age = String(info.age).replace(/歳$/, '') + '歳';
-    // 住まいは、欄の見出し（居住地・現住所など）のすぐ後ろの都道府県だけ
-    const area = residenceFromPanelText(panel.innerText || '');
+    // 住まいは、欄の見出し（居住地・現住所など）のすぐ後ろの都道府県か、年齢と同じ見出しの行の都道府県だけ
+    const area = residenceFromPanelText(panel.innerText || '') || residenceNearAge(panel, out.age || '');
     if (area) out.area = area;
     return out;
   } catch (_) { return {}; }
