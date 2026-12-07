@@ -37,7 +37,7 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -101,5 +101,21 @@ t('送信の通信で確かめた送信は、前に記録した候補者に見�
   assert.ok(/if \(recheck\) \{[\s\S]{0,600}forceNew = true;/.test(src));
   assert.ok(src.includes('recordScoutSent(candidateId, info, templateName, bodyText, fallbackPosition, { forceNew });'));
 });
+
+t('doda X の送信画面の基本情報は、宛先の会員番号の見出しから読む（ページに残った別の人の見出しを拾わない）', () => {
+  // 12/7 の実例：画面は 39歳・埼玉県の人なのに、前の画面に残った 44歳・福岡県の人の見出しを読んでいた
+  const page = [
+    '00811111', '44歳', '男性', '福岡県', '現職', '2社', '700 ～ 799万円',
+    'スカウト送信',
+    '最終ログイン07/30 (木)', '00324721', '39歳 | 男性 | 埼玉県 | 現職 | 3社 | 1,000 ～ 1,199万円 | スカウト送信済',
+    '基本情報', '在籍企業', '株式会社 日立製作所',
+    '差出人', '桝井 浩二良', '宛先', '00324721', '職務経歴書',
+  ].join('\n');
+  assert.deepEqual({ ...api.dodaxHeaderBasics(page) }, { age: '39歳', gender: '男性', area: '埼玉県', income: '1,000～1,199万円' });
+  // 宛先が無いレジュメ画面は、会員番号が1つだけのときに限る
+  assert.equal(api.dodaxHeaderBasics('00811111\n44歳\n00324721\n39歳')?.age, undefined);
+  assert.equal(api.dodaxHeaderBasics('00324721\n39歳 男性 埼玉県').age, '39歳');
+});
+
 
 console.log(`\n${n} 件 OK`);
