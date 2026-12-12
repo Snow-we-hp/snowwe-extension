@@ -37,7 +37,9 @@ function pick(name) {
 }
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
-  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'POSITION_FIRMS', 'firmOfPosition', 'templateConflictsWithBody', 'NOT_SEND_REQUESTS'];
+  'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'POSITION_FIRMS', 'firmOfPosition', 'templateConflictsWithBody', 'NOT_SEND_REQUESTS',
+  'LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE', 'linkedinUnivFromLines',
+  'acceptDodaxReread', 'mergeFilledInfo'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -217,6 +219,41 @@ t('テンプレートと本文のポジションの会社が食い違うとき�
   assert.equal(api.templateConflictsWithBody('AC）戦略コンサルタント', 'PwCコンサルティングでのご経験を拝見し、ぜひご紹介したく'), false);
   // 会社が分からないテンプレート名（Snow-we など）では決めない
   assert.equal(api.templateConflictsWithBody('Snow-we', head + 'アクセンチュアが求めるセキュリティコンサルタントのポジションに'), false);
+});
+
+t('LinkedIn の大学名：「教育」欄から読む。学校が複数なら学部の大学を選ぶ（12/10 信州⇔テキサス大学の実例）', () => {
+  const f = api.linkedinUnivFromLines;
+  // 1校だけ（大学院の行でもそのまま）
+  assert.equal(f(['職歴', 'A社のエンジニア · 2016年 – 現在', '教育', 'プロフィールの学歴です', '名古屋大学、大学院工学研究科 · 2003年 – 2005年']), '名古屋大学');
+  // 大学院（留学先）が先頭、学部が後ろ
+  assert.equal(f(['教育', 'プロフィールの学歴です', 'テキサス大学、Master of Science · 2012年 – 2014年', '信州大学、工学部 · 2008年 – 2012年']), '信州大学');
+  assert.equal(f(['教育', 'グロービス経営大学院、MBA · 2019年 – 2021年', '関西学院大学、経済学部 · 2005年 – 2009年']), '関西学院大学');
+  assert.equal(f(['Education', 'Harvard Business School, MBA · 2015 – 2017', 'Keio University, Bachelor of Economics · 2008 – 2012']), 'Keio University');
+  // 学士と書いていなくても、大学院でない大学を選ぶ（高校より大学）
+  assert.equal(f(['教育', '東京大学、大学院 · 2014年 – 2016年', '京都大学 · 2010年 – 2014年', '灘高等学校 · 2007年 – 2010年']), '京都大学');
+  // 以前は空欄になった学校名
+  assert.equal(f(['教育', 'Massachusetts Institute of Technology, Bachelor of Science · 2010 – 2014']), 'Massachusetts Institute of Technology');
+  assert.equal(f(['教育', '青山学院、文学部 · 2001年 – 2005年']), '青山学院');
+  assert.equal(f(['教育', 'HAL東京専門学校 · 2010年 – 2012年']), 'HAL東京専門学校');
+  assert.equal(f(['教育', 'INSEAD、MBA · 2018年 – 2019年']), 'INSEAD');
+  // 欄の外（会社名の Institute など）は拾わない
+  assert.equal(f(['Analyst, Nomura Research Institute', '職歴', 'NRIのアナリスト · 2020年 – 現在', '教育', 'プロフィールの学歴です']), '');
+  assert.equal(f(['Analyst, Nomura Research Institute', '職歴', 'NRIのアナリスト · 2020年 – 現在']), '');
+  // 「教育」の見出しが無い画面は以前どおり
+  assert.equal(f(['小久保 慎平', '教育  名古屋大学、大学院工学研究科 · 2003年 – 2005年']), '名古屋大学');
+  assert.equal(f(['田中', '早稲田大学']), '早稲田大学');
+  assert.equal(f([]), '');
+});
+
+t('doda X：読み直した番号は8桁の会員番号で、会社名が食い違わないときだけ使う。空欄だけ埋める', () => {
+  const ok = api.acceptDodaxReread;
+  assert.equal(ok({ company: '株式会社A' }, { id: 'dodax_00123456', info: { company: '株式会社A', age: '39歳' } }), true);
+  assert.equal(ok({ company: '株式会社 A' }, { id: 'dodax_00123456', info: { company: '株式会社A' } }), true);
+  assert.equal(ok({ company: '' }, { id: 'dodax_00123456', info: { company: '株式会社B' } }), true);
+  assert.equal(ok({ company: '株式会社A' }, { id: 'dodax_00123456', info: { company: '株式会社B' } }), false);
+  assert.equal(ok({ company: '株式会社A' }, { id: 'dodax_habc123', info: { company: '株式会社A' } }), false);
+  assert.equal(ok({}, null), false);
+  assert.equal(JSON.stringify(api.mergeFilledInfo({ company: 'A', age: '' }, { company: 'B', age: '39歳', univ: '東京大学' })), JSON.stringify({ company: 'A', age: '39歳', univ: '東京大学' }));
 });
 
 console.log(`\n${n} 件 OK`);
