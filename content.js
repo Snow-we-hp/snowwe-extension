@@ -14,9 +14,9 @@ const SNOWWE_TOKENS = {
     '--sw-text-3': '#75757a',
     '--sw-line': '#dcdce0',
     '--sw-surface': '#f5f5f7',
-    '--sw-accent': '#4b44a8',
-    '--sw-accent-soft': '#eeedfb',
-    '--sw-accent-line': '#c9c6f0',
+    '--sw-accent': '#2e5782', // Scout・運営ボードと同じ紺(以前は紫 #4b44a8)
+    '--sw-accent-soft': '#e6eef7',
+    '--sw-accent-line': '#c3d3e6',
     '--sw-ok': '#1b6b45',
     '--sw-ok-bg': '#e7f5ee',
     '--sw-ok-line': '#9fd5b9',
@@ -30,7 +30,7 @@ const SNOWWE_TOKENS = {
     '--sw-ng-line': '#f2aaaa',
     '--sw-ng-fill': '#d9474e',
     '--sw-ink': '#1f1f23',
-    '--sw-ink-text-2': '#c9c6f0',
+    '--sw-ink-text-2': '#c3d3e6',
     '--sw-ink-line': '#3a3a40',
 };
 (function ensureSnowweTokens() {
