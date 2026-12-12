@@ -2033,6 +2033,21 @@ window.addEventListener('snowwe:request', e => {
       // 実データで、そう見えた送信はすべて別の人への送信だった（ゆうき doda X 11/7・11/20・11/21。
       // 日別シートでは会社もポジションも違う）。11/21 にその確認を入れてから、ゆうきさんの doda X で
       // 記録の合間に1件ずつ抜け、失敗の記録にも何も残らなくなった（11/24 17:54、11/29 20:17・20:18）
+      // doda X で、ボタンを押した時点の詳細パネルに会員番号が無く、仮の番号（dodax_h…）になった。
+      // 仮の番号のままだと、年齢も読めず（見出しの年齢は会員番号の隣にしか無い）、日別シートとも
+      // 突き合わせられない（12/7 ゆうき・たけと、12/9 ゆうき。同じ一覧画面からの前後の送信は取れていた）。
+      // 送信の時点では詳細パネルの表示が終わっているので、読み直して本当の番号に置き換える
+      if (platform === 'dodax' && /^dodax_h/.test(candidateId)) {
+        const fixed = await rereadDodaxMemberId(info);
+        if (fixed) {
+          console.log('[Snow-we] doda X の会員番号を送信時に読み直しました:', fixed.id);
+          candidateId = fixed.id;
+          info = mergeFilledInfo(info, fixed.info);
+          _lastSendRequest = { id: candidateId, at: sendAt };
+        } else {
+          reportRecordFailure('doda Xの候補者番号を送信時にも取れない（記録はした）', { buttonText: _lastButtonText });
+        }
+      }
       let forceNew = false;
       let prevRecordedAt = _recentlyRecorded.get(candidateId) || 0;
       try {
@@ -2113,6 +2128,41 @@ async function readChangedCandidate(platform, prevId, waitMs = 3000) {
       }
     } catch (_) {}
     await sleep(200);
+  }
+  return null;
+}
+
+// doda X の詳細パネルを読み直して読めた番号を、本当の会員番号として使ってよいか。
+// 8桁の会員番号であること。会社名が両方読めているときは同じであること
+// （送信の間に別の候補者を開いていたら、その人の番号を付けてしまうため）
+function acceptDodaxReread(prevInfo, fresh) {
+  if (!fresh || !/^dodax_\d{8}$/.test(fresh.id || '')) return false;
+  const norm = s => String(s || '').replace(/[\s　]/g, '');
+  const a = norm(prevInfo && prevInfo.company);
+  const b = norm(fresh.info && fresh.info.company);
+  return !a || !b || a === b;
+}
+
+// 前に読めた値は残し、空だった欄だけ読み直した値で埋める
+function mergeFilledInfo(base, fresh) {
+  const out = { ...(base || {}) };
+  for (const [k, v] of Object.entries(fresh || {})) {
+    if (v && !out[k]) out[k] = v;
+  }
+  return out;
+}
+
+async function rereadDodaxMemberId(prevInfo, waitMs = 2500) {
+  const until = Date.now() + waitMs;
+  while (Date.now() <= until) {
+    try {
+      const panel = findDetailPanelForPlatform('dodax');
+      if (panel) {
+        const stable = await readCandidateWhenStable(panel);
+        if (acceptDodaxReread(prevInfo, stable)) return { id: stable.id, info: stable.info };
+      }
+    } catch (_) {}
+    await sleep(250);
   }
   return null;
 }
@@ -2796,6 +2846,49 @@ function readLinkedinCurrentCompany(root) {
   return '';
 }
 
+// LinkedIn の「教育」欄から大学名を読む。
+// 以前は「大学・大学院・高専・College・University」を含む行しか見ておらず、
+// 「〇〇学院」「専門学校」「Institute of Technology」「Business School」のような学校は空欄になった。
+// 「教育」欄の中だけは、学校を表す語を広く受け付ける（欄の外まで広げると、会社名の
+// 「Nomura Research Institute」などを拾うため、欄の外は以前の狭い語のまま）。
+//
+// 学校が複数並ぶ人は、一覧の先頭が最新（大学院・留学先）になる。日別シートでは学部の大学を
+// 書いており、拡張が先頭を取ると突き合わせで別の大学になった（12/10 シート「信州」⇔ 拡張「テキサス大学」）。
+// そこで 1) 学士・学部と書かれた学校 2) 大学院でない大学 3) 先頭 の順に選ぶ
+const LINKEDIN_SCHOOL_RE = /(大学|高専|高等専門学校|専門学校|高等学校|高校|学院|学園|カレッジ|College|Universit|Universidad|Institute|Institut|School|Academy|Polytechnic|Hochschule|[ÉE]cole|INSEAD)/i;
+const LINKEDIN_NARROW_SCHOOL_RE = /(大学|大学院|高専|College|University)/i;
+const LINKEDIN_GRAD_RE = /(大学院|研究科|修士|博士|Graduate|Business School|MBA|Master|Ph\.?\s?D|Doctor)/i;
+const LINKEDIN_BACHELOR_RE = /(学士|学部|Bachelor|\bB\.?A\b|\bB\.?S\.?c?\b|\bBBA\b|\bB\.?Eng\b)/;
+const LINKEDIN_UNIV_LEVEL_RE = /(大学|高専|高等専門学校|College|Universit|Universidad|Institute|Institut|Polytechnic|Hochschule|[ÉE]cole)/i;
+function linkedinUnivFromLines(lines) {
+  const ls = (lines || []).map(l => String(l || '').trim());
+  const head = l => l.split(/[、,，·・]/)[0].trim();
+  const eduIdx = ls.findIndex(l => l === '教育' || l === '学歴' || /^Education$/i.test(l));
+  if (eduIdx >= 0) {
+    const entries = [];
+    for (let k = eduIdx + 1; k < Math.min(ls.length, eduIdx + 30); k++) {
+      const l = ls[k];
+      // 次の欄の見出しで終わり
+      if (/^(職歴|資格|スキル|受賞|推薦|ボランティア|プロジェクト|言語|興味|Experience|Skills|Licenses|Certifications|Volunteer|Languages|Recommendations|Interests|Projects)/i.test(l)) break;
+      // 読み上げ用のラベル行（「プロフィールの学歴です」）
+      if (/学歴です$/.test(l)) continue;
+      const school = head(l);
+      if (school && school.length <= 80 && LINKEDIN_SCHOOL_RE.test(school)) entries.push({ school, line: l });
+    }
+    if (entries.length) {
+      const chosen = entries.find(e => LINKEDIN_BACHELOR_RE.test(e.line))
+        || entries.find(e => LINKEDIN_UNIV_LEVEL_RE.test(e.school) && !LINKEDIN_GRAD_RE.test(e.line))
+        || entries[0];
+      return chosen.school;
+    }
+  }
+  // 「教育」の見出しが無い画面は以前どおり、カード全体から狭い語で探す
+  const any = ls.find(l => LINKEDIN_NARROW_SCHOOL_RE.test(l)) || '';
+  // 一覧の行は「教育  名古屋大学、…」のように見出しと同じ行に出るので、見出しの語は外す
+  const u = any ? head(any).replace(/^(教育|学歴)[\s　]+/, '') : '';
+  return LINKEDIN_NARROW_SCHOOL_RE.test(u) ? u : '';
+}
+
 // doda X で、画面に候補者が1人だけ出ているページ（スカウト送信画面・レジュメ画面）。
 // これらの画面では、会員番号と年齢が読み取り元のパネルの外（見出し）にしか無いため、画面全体から読む
 function isDodaxSingleCandidatePage(pathname) {
@@ -3363,18 +3456,8 @@ function extractBasicInfo(cardEl) {
     // 「教育」の数行先から。ここにも読み上げ用のラベル行が入る（実機で確認）:
     //   教育 / プロフィールの学歴です / 立命館大学、Master's degree · 2006年 – 2008年
     // 学校名は「、」の前
-    const eduIdx = lines.findIndex(l => l === '教育' || l === '学歴');
-    let eduLine = '';
-    if (eduIdx >= 0) {
-      for (let k = eduIdx + 1; k < Math.min(lines.length, eduIdx + 7); k++) {
-        if (/(大学|大学院|高専|College|University)/i.test(lines[k])) { eduLine = lines[k]; break; }
-      }
-    }
-    if (!eduLine) eduLine = lines.find(l => /(大学|大学院|高専|College|University)/i.test(l)) || '';
-    if (eduLine) {
-      const u = eduLine.split(/[、,，·・]/)[0].trim();
-      if (/(大学|大学院|高専|College|University)/i.test(u)) univ = u;
-    }
+    // 読み方は linkedinUnivFromLines（学校が複数あるときは学部の大学を選ぶ）
+    univ = linkedinUnivFromLines(lines);
     if (!univ) {
       const school = cardEl.querySelector('a.background-entity__school-link');
       if (school) univ = (school.textContent || '').trim();
