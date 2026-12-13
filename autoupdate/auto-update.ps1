@@ -33,10 +33,21 @@ try {
     Set-ScheduledTask -TaskName 'Snow-we 自動更新' -Settings $st -ErrorAction Stop | Out-Null
     $fixedTask = $true
   }
+  # 前の入れ方は powershell を直接呼ぶので、動くたびに黒い画面が一瞬出る。
+  # 画面を出さない run-hidden.vbs（wscript）を通す形に直す。ここは画面を出さずに動いた次の回から効く
+  $launcher = Join-Path $ExtDir 'autoupdate\run-hidden.vbs'
+  $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+  $act = $task.Actions | Select-Object -First 1
+  if ($act -and $act.Execute -match 'powershell' -and (Test-Path $launcher) -and (Test-Path $wscript)) {
+    $newAction = New-ScheduledTaskAction -Execute $wscript -Argument "//B //Nologo `"$launcher`""
+    Set-ScheduledTask -TaskName 'Snow-we 自動更新' -Action $newAction -ErrorAction Stop | Out-Null
+    $hiddenTask = $true
+  }
 } catch {}
 
 if ((Test-Path $log) -and ((Get-Content $log).Count -gt 1000)) { (Get-Content $log -Tail 500) | Set-Content -Encoding UTF8 $log }
 if ($fixedTask) { Log 'OK 自動更新のタスクを、電池でも動く・過ぎた回はすぐ動く設定に直しました' }
+if ($hiddenTask) { Log 'OK 自動更新のタスクを、画面を出さずに動く形に直しました' }
 if (-not (Test-Path (Join-Path $ExtDir '.git'))) { Log "NG フォルダがありません: $ExtDir"; exit 0 }
 $origin = git -C $ExtDir remote get-url origin 2>$null
 if ($origin -notmatch '(taichi536|Snow-we-hp)/snowwe-extension') { Log "NG 取得先が違うため何もしません: $origin"; Status ng "取得先が違う"; exit 0 }
