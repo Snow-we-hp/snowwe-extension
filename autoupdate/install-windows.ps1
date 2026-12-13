@@ -87,7 +87,15 @@ if ($last -notmatch '(OK |UPDATED)') { Write-Host '自動更新が動きませ�
 # 電池でも動かし、過ぎた回は開いたときにすぐ動かし、Windows にサインインしたときにも動かす
 $registered = $false
 try {
-  $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+  # powershell の -WindowStyle Hidden だけだと、起動の一瞬だけ黒い画面が出て消える。
+  # wscript で run-hidden.vbs を通すと、画面を一切出さずに動く（wscript が無い PC だけ前の方法）
+  $launcher = Join-Path $ExtDir 'autoupdate\run-hidden.vbs'
+  $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+  if ((Test-Path $launcher) -and (Test-Path $wscript)) {
+    $taskAction = New-ScheduledTaskAction -Execute $wscript -Argument "//B //Nologo `"$launcher`""
+  } else {
+    $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+  }
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 1)
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
   try {
