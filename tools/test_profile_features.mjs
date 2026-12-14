@@ -72,6 +72,53 @@ const BIZREACH_LIKE = `
 最終ログイン 1週間以内
 `;
 
+// ビズリーチの詳細パネル（2026/12 の実際の画面の並びをまねた架空の値）。
+// 上の行は見出しなし：年齢・性別・地域・今の年収・会員番号・最終ログイン（時計の印）・通数・更新
+const BIZREACH_PANEL = `
+38歳
+男性
+東京都
+900～1,100万円
+BU01234567
+3日前
+2通
+1時間前更新
+自分のメモ
+コメントなし
+ラベルなし
+在籍企業名
+株式会社テストサンプル
+マネージャー
+2018年4月 ~ 現在
+学歴 / 学校名
+大学卒
+/
+テスト大学
+/
+法学部
+経験職種
+経営 / 経営企画・経営戦略
+8年
+経験業種
+金融 / 銀行・信託銀行
+12年
+言語
+英語 / ビジネス会話 レベル
+マネジメント経験
+5人以下
+希望職種
+経営 / 経営企画・経営戦略
+管理 / 財務
+経営 / M&A・合併・提携
+希望業種
+商社 / 総合商社
+金融 / アセットマネジメント
+希望年収
+1,500万円
+希望勤務地
+国内
+`;
+
 test('RDS の形：全部の項目が読める', () => {
   const f = extractProfileFeatures(RDS_LIKE, { now: NOW });
   assert.equal(f.last_login_days, 3);
@@ -83,7 +130,7 @@ test('RDS の形：全部の項目が読める', () => {
   assert.deepEqual(f.experienced_jobs, ['営業', 'ITエンジニア・SE']);
   assert.deepEqual(f.experienced_industries, ['IT・通信', '金融']);
   assert.equal(f.management, 'あり');
-  assert.equal(f.management_size, '5〜9名');
+  assert.equal(f.management_size, '6〜10名');
   assert.equal(f.english, 'TOEIC 800〜');
   assert.equal(f.education, '大学');
   assert.deepEqual(f.missing, []);
@@ -109,6 +156,28 @@ test('ビズリーチの形：希望年収は今の年収として読まない�
   assert.equal(f.last_login_days, 7);
   assert.deepEqual(f.experienced_jobs, ['PM・PMO']);
   assert.deepEqual(f.experienced_industries, ['メーカー']);
+});
+
+test('ビズリーチの詳細パネル：見出しなしの年収・最終ログイン、「大分類 / 小分類」、人数の「以下」', () => {
+  const f = extractProfileFeatures(BIZREACH_PANEL, { now: NOW });
+  assert.equal(f.income_band, '900〜1199'); // 上の行の今の年収（下限 900）。希望年収 1,500 は使わない
+  assert.equal(f.last_login_days, 3); // 「1時間前更新」ではなく、会員番号のすぐ後ろの「3日前」
+  assert.equal(f.current_tenure, '5〜10年');
+  assert.deepEqual(f.experienced_jobs, ['経営企画・事業開発']); // 大分類の「経営」で「その他」を付けない
+  assert.deepEqual(f.experienced_industries, ['金融']); // 「言語」の欄を業種として読まない
+  assert.deepEqual(f.desired_jobs, ['経営企画・事業開発', '財務・経理']);
+  assert.deepEqual(f.desired_industries, ['商社', '金融']);
+  assert.equal(f.management, 'あり');
+  assert.equal(f.management_size, '〜5名');
+  assert.equal(f.english, 'ビジネス');
+  assert.equal(f.education, '大学');
+  assert.deepEqual(f.missing, ['experienced_companies']);
+});
+
+test('会員番号の後ろでも「更新」の行は最終ログインにしない', () => {
+  const f = extractProfileFeatures('900万円\nBU01234567\n7分前更新\n0通', { now: NOW });
+  assert.equal(f.last_login_days, null);
+  assert.equal(f.income_band, '900〜1199');
 });
 
 test('読めない項目は missing に入る（媒体の画面が変わったことに気づける）', () => {

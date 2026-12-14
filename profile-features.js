@@ -22,17 +22,17 @@
 // ■ 項目を足す・読み方を変えるとき
 // PROFILE_FEATURES_VERSION を上げる（集計の側で、版ごとに読み方の違いを見分けられるように）。
 
-const PROFILE_FEATURES_VERSION = '1';
+const PROFILE_FEATURES_VERSION = '2';
 
 // 項目名として使われる見出し。値を集めるときに、次の見出しが来たらそこで止める
 const PF_LABELS = [
   '年齢', '性別', '現住所', '住所', '居住地', '会員番号',
   '年収', '現年収', '現在の年収', '直近の年収', '希望年収',
   '経験社数', '転職回数', '最終ログイン', '最終ログイン日', '最終ログイン日時',
-  '学歴', '最終学歴', '職務要約', '職務経歴', '職歴', '直近の職務経歴', 'スキル', '資格', '語学', '英語', 'TOEIC',
+  '学歴', '学歴 / 学校名', '学歴/学校名', '最終学歴', '職務要約', '職務経歴', '職歴', '直近の職務経歴', 'スキル', '資格', '語学', '言語', '英語', 'TOEIC',
   '経験職種', '経験業種', '経験業界', '希望職種', '希望業種', '希望業界', '希望勤務地', '希望条件',
   'マネジメント経験', 'マネジメント', '転職理由', '自己PR', '在籍企業', '在籍企業名', '現職', '前職',
-  '転職意向', '転職希望時期', '希望時期', 'スカウト希望',
+  '転職意向', '転職希望時期', '希望時期', 'スカウト希望', '興味がある働き方',
 ];
 
 // 業種の分類（上から順に見て、当てはまるものを全部付ける）
@@ -67,7 +67,8 @@ const JOB_CATEGORIES = [
 
 const PF_INCOME_BANDS = [[500, '〜499'], [700, '500〜699'], [900, '700〜899'], [1200, '900〜1199'], [Infinity, '1200〜']];
 const PF_TENURE_BANDS = [[12, '〜1年'], [36, '1〜3年'], [60, '3〜5年'], [120, '5〜10年'], [Infinity, '10年〜']];
-const PF_MGMT_BANDS = [[5, '1〜4名'], [10, '5〜9名'], [50, '10〜49名'], [Infinity, '50名〜']];
+// ビズリーチの区分（「5人以下」「6〜10人」…）に合わせる。範囲・「以上」「以下」は書いてある数で決める
+const PF_MGMT_BANDS = [[6, '〜5名'], [11, '6〜10名'], [51, '11〜50名'], [Infinity, '51名〜']];
 const PF_TOEIC_BANDS = [[600, '〜599'], [800, '600〜799'], [Infinity, '800〜']];
 
 const PF_FEATURE_KEYS = [
@@ -129,7 +130,16 @@ function pfValuesAfter(lines, labels, maxLines = 4) {
 // 値を区切って分類の名前にする。分類に当たらない値は「その他」（値そのものは残さない）
 function pfCategorize(values, table) {
   const out = [];
+  // 「経営 / 経営企画・経営戦略」のような「大分類 / 小分類」の行は、分類に当たった部分だけを使う
+  // （大分類の「経営」「管理」だけが当たらずに「その他」になるのを防ぐ）
+  const keep = v => {
+    const segs = v.split(/[/／]/).map(x => x.trim()).filter(Boolean);
+    if (segs.length < 2) return [v];
+    const hit = segs.filter(x => table.some(([, re]) => re.test(x)));
+    return hit.length ? hit : segs;
+  };
   const parts = values
+    .flatMap(keep)
     .flatMap(v => v.split(/[、,，/／|｜]|\s{2,}/))
     .map(v => v.trim())
     .filter(v => v.length >= 2)
@@ -145,6 +155,8 @@ function pfCategorize(values, table) {
 
 const PF_DAY_MS = 24 * 60 * 60 * 1000;
 
+const PF_RELATIVE_TIME_RE = /^(?:本日|今日|昨日|オンライン|\d+\s*(?:分|時間|日|週間?|(?:か|ヶ|ケ|カ)\s*月|年)\s*(?:前|以内|以上前))$/;
+
 /** 最終ログインからの日数。「2026/12/10」「3日前」「1週間以内」「本日」などを読む */
 function pfLastLoginDays(lines, now) {
   const candidates = [];
@@ -154,6 +166,15 @@ function pfLastLoginDays(lines, now) {
       if (lines[i + 1] && !PF_LABEL_LINE_RE.test(lines[i + 1])) candidates.push(`${l} ${lines[i + 1]}`);
     }
   });
+  // ビズリーチの詳細パネルの上の行：会員番号（BU…）のすぐ後ろに、見出しなしで「5分前」（時計の印＝最終ログイン）。
+  // 「7分前更新」はレジュメの更新なので読まない
+  const idx = lines.findIndex(l => /^BU\d{5,}$/.test(l));
+  if (idx >= 0) {
+    for (const l of lines.slice(idx + 1, idx + 4)) {
+      if (/更新/.test(l)) continue;
+      if (PF_RELATIVE_TIME_RE.test(l)) { candidates.push(`ログイン ${l}`); break; }
+    }
+  }
   const nowDate = new Date(now);
   for (const c of candidates) {
     let m = c.match(/(\d{4})\s*[/年.-]\s*(\d{1,2})\s*[/月.-]\s*(\d{1,2})/);
@@ -195,6 +216,15 @@ function pfIncomeBand(lines) {
     if (!m) continue;
     const v = parse(m[1]);
     if (v > 0 && v < 10000) return pfBand(v, PF_INCOME_BANDS);
+  }
+  // ビズリーチの詳細パネルの上の行（「40歳 / 性別 / 地域 / 1,250〜1,500万円 / BU…」）は見出しなしで今の年収。
+  // 希望年収は「希望年収」の見出しの下にあるので、会員番号（BU…）より上の行だけを見る
+  const idx = lines.findIndex(l => /^BU\d{5,}$/.test(l));
+  if (idx >= 0) {
+    for (const l of lines.slice(Math.max(0, idx - 6), idx)) {
+      const m = l.match(new RegExp(`^(?:約)?\\s*${num}\\s*(?:〜\\s*${num}\\s*)?万円(?:以上|以下|未満)?$`));
+      if (m) { const v = parse(m[1]); if (v > 0 && v < 10000) return pfBand(v, PF_INCOME_BANDS); }
+    }
   }
   return null;
 }
@@ -253,7 +283,7 @@ function pfEnglish(lines, text) {
 
 /** 最終学歴の区分。学歴の欄を見て、無ければ記録している大学名から */
 function pfEducation(lines, univ) {
-  const vals = pfValuesAfter(lines, ['最終学歴', '学歴'], 3).join(' ');
+  const vals = pfValuesAfter(lines, ['学歴 / 学校名', '学歴/学校名', '最終学歴', '学歴'], 3).join(' ');
   const classify = s => {
     if (/大学院|修士|博士|MBA|Master|PhD|Ph\.D/i.test(s)) return '大学院';
     if (/短期大学|短大|専門学校|高等専門学校|高専/.test(s)) return '短大・専門・高専';
