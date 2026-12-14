@@ -170,7 +170,7 @@ function pfLastLoginDays(lines, now) {
   // 「7分前更新」はレジュメの更新なので読まない
   const idx = lines.findIndex(l => /^BU\d{5,}$/.test(l));
   if (idx >= 0) {
-    for (const l of lines.slice(idx + 1, idx + 4)) {
+    for (const l of lines.slice(idx + 1, idx + 5)) {
       if (/更新/.test(l)) continue;
       if (PF_RELATIVE_TIME_RE.test(l)) { candidates.push(`ログイン ${l}`); break; }
     }
@@ -294,6 +294,27 @@ function pfEducation(lines, univ) {
   return classify(vals) || classify(pfNormalize(univ || ''));
 }
 
+// ビズリーチの詳細パネルの上の行（会員番号 BU… の後ろ、見出しなし）：
+//   時計の印「5分前」＝最終ログイン、封筒の印「2通」＝その人が受け取ったスカウトの数、
+//   書類の印「7分前更新」＝職務経歴書の最終更新
+const PF_BIZREACH_ID_RE = /^BU\d{5,}$/;
+// ビズリーチだけで読める項目（他の媒体では読めなくても missing に入れない）
+const PF_BIZREACH_KEYS = ['received_scouts', 'resume_updated_days'];
+
+function pfBizreachHeader(lines, now) {
+  const idx = lines.findIndex(l => PF_BIZREACH_ID_RE.test(l));
+  if (idx < 0) return null;
+  const out = { received_scouts: null, resume_updated_days: null };
+  for (const l of lines.slice(idx + 1, idx + 5)) {
+    let m;
+    if (out.received_scouts === null && (m = l.match(/^(\d{1,4})\s*通$/))) out.received_scouts = Number(m[1]);
+    else if (out.resume_updated_days === null && /更新$/.test(l)) {
+      out.resume_updated_days = pfLastLoginDays([`ログイン ${l.replace(/\s*更新$/, '')}`], now);
+    }
+  }
+  return out;
+}
+
 /**
  * 画面の文章から特徴量を取り出す。
  * @param {string} text 候補者の画面（カード・詳細パネル）の文章
@@ -318,7 +339,14 @@ function extractProfileFeatures(text, opts = {}) {
     english: pfEnglish(lines, flat),
     education: pfEducation(lines, opts.univ),
   };
-  f.missing = PF_FEATURE_KEYS.filter(k => f[k] === null || f[k] === undefined);
+  const biz = pfBizreachHeader(lines, now);
+  let keys = PF_FEATURE_KEYS;
+  if (biz) {
+    Object.assign(f, biz);
+    // ビズリーチの画面には経験社数が無い（職務経歴から数えると部署の異動を数え違える）ので、読めなくて当然として扱う
+    keys = [...PF_FEATURE_KEYS.filter(k => k !== 'experienced_companies'), ...PF_BIZREACH_KEYS];
+  }
+  f.missing = keys.filter(k => f[k] === null || f[k] === undefined);
   return f;
 }
 
@@ -411,7 +439,7 @@ function stripNewScoutColumns(data) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    PROFILE_FEATURES_VERSION, INDUSTRY_CATEGORIES, JOB_CATEGORIES, PF_FEATURE_KEYS,
+    PROFILE_FEATURES_VERSION, INDUSTRY_CATEGORIES, JOB_CATEGORIES, PF_FEATURE_KEYS, PF_BIZREACH_KEYS,
     extractProfileFeatures, positionJobCategories, desireMatch, maskSubject, extractSubjectFromBody,
     buildFeaturesRecord, isMissingScoutColumnError, stripNewScoutColumns,
     pfValuesAfter, pfLines, pfLastLoginDays,

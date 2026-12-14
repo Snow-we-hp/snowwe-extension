@@ -171,12 +171,29 @@ test('ビズリーチの詳細パネル：見出しなしの年収・最終ロ�
   assert.equal(f.management_size, '〜5名');
   assert.equal(f.english, 'ビジネス');
   assert.equal(f.education, '大学');
-  assert.deepEqual(f.missing, ['experienced_companies']);
+  assert.equal(f.received_scouts, 2);
+  assert.equal(f.resume_updated_days, 0); // 「1時間前更新」
+  // 経験社数はビズリーチの画面に無いので missing に入れない（入っていたら読み方が壊れた印になるように）
+  assert.deepEqual(f.missing, []);
+});
+
+test('ビズリーチ以外では、ビズリーチだけの項目を missing に入れない', () => {
+  const f = extractProfileFeatures(RDS_LIKE, { now: NOW });
+  assert.equal(f.received_scouts, undefined);
+  assert.deepEqual(f.missing, []);
+});
+
+test('ビズリーチの上の行が読めないときは missing に入る', () => {
+  const f = extractProfileFeatures('BU01234567\n自分のメモ', { now: NOW });
+  assert.ok(f.missing.includes('received_scouts') && f.missing.includes('resume_updated_days'));
+  assert.ok(!f.missing.includes('experienced_companies'));
 });
 
 test('会員番号の後ろでも「更新」の行は最終ログインにしない', () => {
   const f = extractProfileFeatures('900万円\nBU01234567\n7分前更新\n0通', { now: NOW });
   assert.equal(f.last_login_days, null);
+  assert.equal(f.resume_updated_days, 0);
+  assert.equal(f.received_scouts, 0);
   assert.equal(f.income_band, '900〜1199');
 });
 

@@ -1604,8 +1604,10 @@ function describeProfileFeatures(f) {
     current_tenure: '在籍', desired_industries: '希望業種', desired_jobs: '希望職種',
     experienced_industries: '経験業種', experienced_jobs: '経験職種', management: 'マネジメント',
     english: '英語', education: '学歴',
+    received_scouts: '受け取ったスカウト', resume_updated_days: '職務経歴書の更新',
   };
-  const show = (k, v) => k === 'last_login_days' ? `${v}日前` : k === 'experienced_companies' ? `${v}社`
+  const show = (k, v) => (k === 'last_login_days' || k === 'resume_updated_days') ? `${v}日前`
+    : k === 'experienced_companies' ? `${v}社` : k === 'received_scouts' ? `${v}通`
     : Array.isArray(v) ? v.join('・') : String(v);
   const got = Object.keys(names).filter(k => f[k] !== null && f[k] !== undefined)
     .map(k => `${names[k]} ${show(k, f[k])}${k === 'management' && f.management_size ? `（${f.management_size}）` : ''}`);
