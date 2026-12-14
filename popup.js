@@ -2729,6 +2729,8 @@ async function runDiagnose() {
       ...(r.pendingCompanyWhere ? [line('  会社名の出所', r.pendingCompanyWhere)] : []),
       line('  ポジション', r.positionToRecord || r.pending.fallbackPosition || '(なし)'),
       ...(r.positionSource ? [line('  ポジションの出所', r.positionSource)] : []),
+      line('  件名', r.pending.subject || r.subject || '(取れません)'),
+      line('  特徴量', r.pending.features || '(なし)'),
       '',
     ] : (r.pendingExpected === false ? [
       '▼ 控えはありません（この媒体では正常です）',
@@ -2785,6 +2787,8 @@ async function runDiagnose() {
       line('年齢', r.age || '-'),
       ...(r.ageWhere ? [line('年齢の出所', r.ageWhere)] : []),
       line('テンプレート', r.template || '-'),
+      line('件名', r.subject || '(取れません)'),
+      line('特徴量', r.features || '-'),
       line('本文', r.bodyLength ? `${r.bodyLength}文字` : '(取れません)'),
       '',
       ...(r.bulkSelected ? ['', `一括送信で記録される候補者: ${r.bulkSelected}人（いまチェックが入っている人）`,

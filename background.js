@@ -4,6 +4,8 @@
 importScripts('staff-from-account.js');
 // 会社の共有設定（APIキー・スプレッドシート連携）をログイン時に入れる処理（shared-config.js）
 importScripts('shared-config.js');
+// 送信の記録に足した列（features）が Supabase にまだ無いときに、外して送り直すため
+importScripts('profile-features.js');
 
 // 通常のポップアップ（action.default_popup）は、ページ上をクリックしたりタブを切り替えたり
 // すると自動的に閉じてしまい、承認待ちレビュー中にRDSの候補者詳細を見ながら操作できない・
@@ -1183,7 +1185,22 @@ async function flushSupabaseScoutQueue() {
         // 失敗として再送し続けると、最後に諦めて「届いていない」と誤って報告してしまう
         if (res.status === 409) return;
         if (!res.ok) {
-          const err = new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+          const text = await res.text();
+          // 拡張の新しい版が届いたのに、Supabase にまだ特徴量の列が無い。
+          // 送信の記録まで捨てないよう、足した列だけ外してすぐ送り直す
+          if (isMissingScoutColumnError(res.status, text) && item.data && 'features' in item.data) {
+            const retry = await supabaseUserFetch(`${SUPABASE_URL}/rest/v1/scouts`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+              body: JSON.stringify(stripNewScoutColumns(item.data)),
+              signal: controller.signal,
+            });
+            if (retry.ok || retry.status === 409) return;
+            const err = new Error(`HTTP ${retry.status}: ${(await retry.text()).slice(0, 200)}`);
+            err.status = retry.status;
+            throw err;
+          }
+          const err = new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
           err.status = res.status;
           throw err;
         }
