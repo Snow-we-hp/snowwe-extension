@@ -104,7 +104,7 @@ t('送信の通信で確かめた送信は、前に記録した候補者に見�
   // 読み直しても同じなら、備考付きで記録する（forceNew で「同じ日」の確認を通らない）
   assert.ok(src.includes('const recheck = needsCandidateRecheck(verdict, prevRecordedAt, sendAt);'));
   assert.ok(/if \(recheck\) \{[\s\S]{0,600}forceNew = true;/.test(src));
-  assert.ok(src.includes('recordScoutSent(candidateId, info, templateName, bodyText, fallbackPosition, { forceNew });'));
+  assert.ok(/recordScoutSent\(candidateId, info, templateName, bodyText, fallbackPosition, \{ forceNew[ ,}]/.test(src));
 });
 
 t('doda X の送信画面の基本情報は、宛先の会員番号の見出しから読む（ページに残った別の人の見出しを拾わない）', () => {

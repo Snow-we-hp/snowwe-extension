@@ -1596,8 +1596,73 @@ function findDetailPanelForPlatform(platform) {
  * 送信が成立すると画面が切り替わって読めなくなるため、送信ボタンを押した瞬間に取る。
  * bizreach・doda X は本文を一度も読んでおらず、scout_message が100%空だった
  */
+/** 診断に出す特徴量の1行。読めた項目と、読めなかった項目 */
+function describeProfileFeatures(f) {
+  if (!f) return '(なし)';
+  const names = {
+    last_login_days: '最終ログイン', income_band: '年収', experienced_companies: '経験社数',
+    current_tenure: '在籍', desired_industries: '希望業種', desired_jobs: '希望職種',
+    experienced_industries: '経験業種', experienced_jobs: '経験職種', management: 'マネジメント',
+    english: '英語', education: '学歴',
+  };
+  const show = (k, v) => k === 'last_login_days' ? `${v}日前` : k === 'experienced_companies' ? `${v}社`
+    : Array.isArray(v) ? v.join('・') : String(v);
+  const got = Object.keys(names).filter(k => f[k] !== null && f[k] !== undefined)
+    .map(k => `${names[k]} ${show(k, f[k])}${k === 'management' && f.management_size ? `（${f.management_size}）` : ''}`);
+  const miss = (f.missing || []).map(k => names[k] || k);
+  return `${got.join(' / ') || '読めた項目なし'}${miss.length ? `　［読めない：${miss.join('・')}］` : ''}`;
+}
+
+/**
+ * 送信の記録に足す候補者の特徴量（profile-features.js）を、その候補者の画面の文章から作る。
+ * スカウト開始を押して候補者が決まった時点で作る（送信の時点では画面が切り替わっていて読めないことがある）。
+ * _for に候補者IDを入れておき、送信までに候補者が入れ替わったら使わない（別の人の特徴を記録しない）。
+ * el は候補者のカード・詳細パネル。別の候補者のものかもしれないときは null を渡し、
+ * 候補者IDが一致する詳細パネルだけを読む
+ */
+function readProfileFeaturesFor(id, el, info) {
+  if (!id || typeof extractProfileFeatures !== 'function') return null;
+  try {
+    const texts = [];
+    if (el && el.innerText) texts.push(el.innerText);
+    const panel = findDetailPanelForPlatform(getPlatform());
+    if (panel && panel !== el && !(el && el.contains && el.contains(panel)) && getCandidateId(panel) === id) {
+      texts.push(panel.innerText || '');
+    }
+    if (!texts.length) return null;
+    return { ...extractProfileFeatures(texts.join('\n'), { univ: (info && info.univ) || '' }), _for: id };
+  } catch (e) {
+    console.warn('[Snow-we] 特徴量を読めませんでした（記録は続けます）:', e && e.message);
+    return null;
+  }
+}
+
+/** 送信フォームの件名欄の値。名前・プレースホルダが「件名」の欄か、見出し「件名」の近くの1行の欄 */
+function readSubjectFromForm() {
+  try {
+    for (const el of document.querySelectorAll('input, textarea')) {
+      if (el.tagName === 'INPUT' && el.type && !/^(text|search)$/i.test(el.type)) continue;
+      const hint = [el.name, el.id, el.getAttribute('placeholder'), el.getAttribute('aria-label')].join(' ');
+      if (!/件名|subject|mail_?title|scout_?title/i.test(hint) || el.getClientRects().length === 0) continue;
+      const v = (el.value || '').trim();
+      if (v && v.length <= 200) return v;
+    }
+    const label = Array.from(document.querySelectorAll('label, th, dt, span, div, p'))
+      .find(e => !e.children.length && /^件名\s*[*＊]?\s*(?:必須)?$/.test((e.textContent || '').trim()));
+    let node = label;
+    for (let i = 0; node && i < 4; i++) {
+      node = node.parentElement;
+      const inp = node && node.querySelector('input[type="text"], input:not([type]), textarea');
+      const v = inp ? (inp.value || '').trim() : '';
+      // 本文の欄を拾わないよう、1行で短いものだけ
+      if (v && v.length <= 200 && !v.includes('\n')) return v;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function readSendFormSnapshot(platform) {
-  const snap = { templateRaw: '', bodyText: '' };
+  const snap = { templateRaw: '', bodyText: '', subject: readSubjectFromForm() };
   try {
     if (platform === 'bizreach') {
       const el = document.querySelector('[data-templates-dropdown] .bui-select-box-label');
@@ -1846,7 +1911,7 @@ window.addEventListener('snowwe:request', e => {
         (async () => {
           const name = bulkSnap.templateRaw ? await resolveTemplateName(bulkSnap.templateRaw) : '';
           for (const it of picked) {
-            recordScoutSent(it.id, it.info || {}, name, bulkSnap.bodyText || '', '');
+            recordScoutSent(it.id, it.info || {}, name, bulkSnap.bodyText || '', '', { subject: bulkSnap.subject || '' });
           }
         })();
         return;
@@ -1889,7 +1954,7 @@ window.addEventListener('snowwe:request', e => {
         (async () => {
           const name = bodySnap.templateRaw ? await resolveTemplateName(bodySnap.templateRaw) : '';
           for (const id of ids) {
-            recordScoutSent(`${platform}_${id}`, {}, name, bodySnap.bodyText || '', '');
+            recordScoutSent(`${platform}_${id}`, {}, name, bodySnap.bodyText || '', '', { subject: bodySnap.subject || '' });
           }
         })();
         return;
@@ -1967,6 +2032,8 @@ window.addEventListener('snowwe:request', e => {
     let templateRaw = '';
     let bodyText = '';
     let fallbackPosition = _cachedCurrentPosition;
+    let features = null;
+    let subject = '';
     try {
       const raw = sessionStorage.getItem('pendingScout');
       if (raw) {
@@ -1978,6 +2045,8 @@ window.addEventListener('snowwe:request', e => {
           templateRaw = p.templateRaw || '';
           bodyText = p.bodyText || '';
           fallbackPosition = p.fallbackPosition || fallbackPosition;
+          features = p.features || null;
+          subject = p.subject || '';
         }
       }
     } catch (_) {}
@@ -1991,6 +2060,7 @@ window.addEventListener('snowwe:request', e => {
       if (panel) {
         candidateId = getCandidateId(panel) || '';
         if (!info.company) info = extractBasicInfo(panel);
+        if (candidateId) features = readProfileFeaturesFor(candidateId, panel, info);
       }
     }
     // それでも取れなければ、送信内容から取り出せた1人の番号を使う（doda X）
@@ -1999,6 +2069,10 @@ window.addEventListener('snowwe:request', e => {
     // 本文は送った内容そのものが通信に入っているので、そちらを優先する
     const sentBody = extractMessageFromBody(e.detail && e.detail.body);
     if (sentBody) bodyText = sentBody;
+    // 件名も、送った内容そのものに入っていればそちらを優先する（無ければ送信ボタンを押した時点の欄の値）
+    const sentSubject = typeof extractSubjectFromBody === 'function' ? extractSubjectFromBody(e.detail && e.detail.body) : '';
+    if (sentSubject) subject = sentSubject;
+    if (!subject) subject = readSubjectFromForm();
 
     // 候補者を特定できないまま記録すると、全員が同じ行に潰れるより悪い
     // （誰への送信か分からない記録が残る）。記録せず、その場で知らせる
@@ -2071,7 +2145,8 @@ window.addEventListener('snowwe:request', e => {
         }
       }
       if (!templateName && templateRaw) templateName = await resolveTemplateName(templateRaw);
-      recordScoutSent(candidateId, info, templateName, bodyText, fallbackPosition, { forceNew });
+      // 特徴量は、控えたときの候補者と同じ人のときだけ使う（読み直しで別の人に変わったら使わない）
+      recordScoutSent(candidateId, info, templateName, bodyText, fallbackPosition, { forceNew, features, subject });
     })();
   } catch (err) {
     console.warn('[Snow-we] 送信リクエストの処理に失敗:', err && err.message);
@@ -2372,6 +2447,16 @@ async function recordScoutSent(candidateId, info, templateName, templateRaw = ''
         // 続けて送ったのに画面が前の候補者のままで、候補者番号が前の送信と同じになった記録。
         // 集計の側（gas/送信記録チェック.gs）は同じ候補者・同じ日の記録を1件にまとめるが、これは別の送信なのでまとめない
         ...(opts && opts.forceNew ? { remarks: UNSURE_CANDIDATE_REMARK } : {}),
+        // 候補者の特徴量と件名（profile-features.js。文章そのものは残さず、区分・分類だけ）。
+        // 控えたときの候補者と送った候補者が違えば、特徴量は付けない（別の人の特徴を記録しない）
+        ...(() => {
+          try {
+            if (typeof buildFeaturesRecord !== 'function') return {};
+            const f = opts && opts.features && opts.features._for === candidateId ? opts.features : null;
+            const rec = buildFeaturesRecord(f, { positionName, subject: (opts && opts.subject) || '', name: info.name || '' });
+            return rec ? { features: rec, features_version: PROFILE_FEATURES_VERSION } : {};
+          } catch (_) { return {}; }
+        })(),
       },
     };
     // 送信を試みる「前」に必ずページ側へ退避しておく。
@@ -3733,7 +3818,8 @@ document.addEventListener('click', e => {
             const pending = JSON.parse(confirmRaw);
             if (pending && pending.id && Date.now() - (pending.confirmTs || 0) < 5 * 60 * 1000) {
               console.log('[Snow-we] AMBI: 送信確認「はい」→ recordScoutSent 呼び出し id:', pending.id, '/ template:', pending.templateName || 'なし');
-              recordScoutSent(pending.id, pending.info || {}, pending.templateName || '', pending.bodyText || '', pending.fallbackPosition || '');
+              recordScoutSent(pending.id, pending.info || {}, pending.templateName || '', pending.bodyText || '', pending.fallbackPosition || '',
+                { features: pending.features || null, subject: pending.subject || '' });
             }
           } catch (_) {}
         })();
@@ -3923,8 +4009,11 @@ document.addEventListener('click', e => {
           stable.waitedMs ? `/ パネル確定まで${stable.waitedMs}ms待機` : '');
         console.log('[Snow-we] カードテキスト行:', (card.innerText || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 40));
         if (id) {
+          // 読み直しで別の候補者に変わったときは、押したカードは前の候補者のものなので読まない
+          const featureEl = (stable.id === getCandidateId(card) && document.contains(card)) ? card : null;
           sessionStorage.setItem('pendingScout', JSON.stringify({
-            id, info: stable.info, ts: Date.now(), fallbackPosition
+            id, info: stable.info, ts: Date.now(), fallbackPosition,
+            features: readProfileFeaturesFor(id, featureEl, stable.info),
           }));
           console.log('[Snow-we] pendingScout を sessionStorage に保存しました (fallbackPosition:', fallbackPosition || 'なし', ')');
         } else {
@@ -4215,6 +4304,8 @@ document.addEventListener('click', e => {
         if (getPlatform() === 'bizreach' && snap.templateRaw) p.templateRaw = snap.templateRaw;
         else if (!p.templateRaw && snap.templateRaw) p.templateRaw = snap.templateRaw;
         if (!p.bodyText && snap.bodyText) p.bodyText = snap.bodyText;
+        // 件名は、押し直したときに書き換えていることがあるので、読めたときは新しい値にする
+        if (snap.subject) p.subject = snap.subject;
         sessionStorage.setItem('pendingScout', JSON.stringify(p));
       }
     } catch (_) {}
@@ -4249,9 +4340,11 @@ document.addEventListener('click', e => {
         const bodyText = platform === 'green'
           ? (document.querySelector('.MuiModal-root textarea, .MuiDialog-root textarea')?.value || '')
           : '';
+        const panelInfo = extractBasicInfo(detailPanel);
         raw = JSON.stringify({
-          id, info: extractBasicInfo(detailPanel), ts: Date.now(),
+          id, info: panelInfo, ts: Date.now(),
           fallbackPosition: _cachedCurrentPosition, templateName, bodyText,
+          features: readProfileFeaturesFor(id, detailPanel, panelInfo),
         });
         console.log(`[Snow-we] ${platform}: pendingScoutが無かったため送信時点の詳細パネルから復元:`, id,
           templateName ? `/ template: ${templateName}` : '');
@@ -4468,6 +4561,8 @@ document.addEventListener('click', e => {
                 templateName: pending.templateName || '',
                 bodyText: pending.bodyText || '',
                 fallbackPosition: latestPosition,
+                features: pending.features || null,
+                subject: pending.subject || formSnap.subject || '',
                 confirmTs: Date.now(),
               }));
               console.log('[Snow-we] AMBI: 確認ダイアログを検知。「はい」クリックまで記録を保留します');
@@ -4476,7 +4571,8 @@ document.addEventListener('click', e => {
           }
 
           console.log('[Snow-we] recordScoutSent 呼び出し id:', pending.id, '/ template:', pending.templateName || 'なし', '/ fallback:', latestPosition || 'なし');
-          recordScoutSent(pending.id, pending.info || {}, pending.templateName || '', pending.bodyText || '', latestPosition);
+          recordScoutSent(pending.id, pending.info || {}, pending.templateName || '', pending.bodyText || '', latestPosition,
+            { features: pending.features || null, subject: formSnap.subject || pending.subject || '' });
         }
       } catch (err) {
         // ここを無言で握り潰していたため、テンプレート照合等の途中で例外が出ると
@@ -4485,7 +4581,8 @@ document.addEventListener('click', e => {
         console.warn('[Snow-we] 送信時の記録処理でエラー:', err?.message || err);
         try {
           const p = JSON.parse(raw);
-          if (p?.id) recordScoutSent(p.id, p.info || {}, p.templateName || '', p.bodyText || '', p.fallbackPosition || '');
+          if (p?.id) recordScoutSent(p.id, p.info || {}, p.templateName || '', p.bodyText || '', p.fallbackPosition || '',
+            { features: p.features || null, subject: p.subject || '' });
         } catch (_) {}
       }
     })();
@@ -8829,6 +8926,9 @@ function diagnoseCurrentPage() {
         // 実際に記録される値は下の positionToRecord で出す
         fallbackPosition: p.templateName || p.templateRaw || p.fallbackPosition || '',
         agoSec: p.ts ? Math.round((Date.now() - p.ts) / 1000) : null,
+        // 送信の記録に付く特徴量（取り違え防止の印が候補者と合っているものだけが付く）
+        features: p.features && p.features._for === p.id ? describeProfileFeatures(p.features) : '(なし)',
+        subject: p.subject || '',
       };
     }
   } catch (_) {}
@@ -8873,6 +8973,11 @@ function diagnoseCurrentPage() {
       }
     } catch (e) { out.candidateId = 'エラー: ' + e.message; }
     try {
+      const fid = getCandidateId(el) || 'diagnose';
+      const f = readProfileFeaturesFor(fid, el, extractBasicInfo(el));
+      out.features = f ? describeProfileFeatures(f) : '(取れません)';
+    } catch (e) { out.features = 'エラー: ' + e.message; }
+    try {
       const info = extractBasicInfo(el);
       out.company = info.company || '(取れません)';
       out.univ = info.univ || '(取れません)';
@@ -8915,6 +9020,7 @@ function diagnoseCurrentPage() {
   try {
     const snap = readSendFormSnapshot(platform);
     out.template = snap.templateRaw || '(取れません)';
+    out.subject = snap.subject || '';
     // Greenはテンプレートのチップを押した記録から覚える方式で、送信フォームからは読めない
     if (platform === 'green' && !snap.templateRaw && _cachedGreenTemplate) {
       out.template = _cachedGreenTemplate + '（選択を記憶した値）';
