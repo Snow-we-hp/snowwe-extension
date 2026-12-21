@@ -306,4 +306,64 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
   });
 }
 
+// ── LinkedIn：別の人の行を読まない・控えが無くてもテンプレート名を残す（候補者は架空） ──
+{
+  const whole = name => {
+    const i = src.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
+    return src.slice(i, src.indexOf('\n}\n', i) + 2);
+  };
+  const line = name => src.match(new RegExp(`^const ${name} = .*$`, 'm'))[0];
+  const box = (text, hrefs = [], parent = null) => ({
+    innerText: text, parentElement: parent, contains: () => false, closest: () => null,
+    getBoundingClientRect: () => ({ top: 200, left: 50, width: 900, height: 150 }),
+    querySelector: () => null,
+    querySelectorAll: q => (/talent\/profile/.test(q) ? hrefs.map(h => ({ getAttribute: () => h })) : []),
+  });
+  const intro = '自己紹介の文。'.repeat(12);
+  const aged = box(`架空 太郎\n45歳｜サンプル株式会社｜在住経験も\n${intro}`);
+  let dialogs = [];
+  const make = (platform, extra = {}) => {
+    const c = vm.createContext({
+      console: { log() {}, warn() {} }, getPlatform: () => platform, URLSearchParams,
+      location: { hostname: 'www.linkedin.com', pathname: '/talent/search/profile/AEMAAsampleCandidate', search: '' },
+      window: { innerWidth: 1400 }, _cachedCurrentPosition: '', readProfileFeaturesFor: id => ({ _for: id }),
+      document: { querySelector: () => null, querySelectorAll: q => (/dialog/.test(q) ? dialogs : /^div, li/.test(q) ? [aged] : []) }, ...extra,
+    });
+    vm.runInContext(['LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE'].map(line).join('\n') + '\n'
+      + ['findCandidateCardsByPlatform', 'linkedinRowOf', 'linkedinPendingAtSend', 'findLinkedinDetailPanel', 'findGreenDetailPanel', 'findAMBIDetailPanel', 'getCandidateId', 'extractBasicInfo',
+        'rdsEmployerByPosition', 'isNotCompanyName', 'isMessageLine', 'cleanUnivName', 'readLinkedinCurrentCompany', 'linkedinUnivFromLines'].map(whole).join('\n'), c);
+    return c;
+  };
+  const li = make('linkedin');
+
+  t('LinkedIn：自己紹介に「45歳」と書いた人の行を、候補者の行とみなさない', () => {
+    assert.equal(li.findCandidateCardsByPlatform().length, 0);
+    assert.equal(make('mynavi').findCandidateCardsByPlatform().length, 1); // ほかの媒体は今までどおり
+  });
+  t('LinkedIn：年齢は記録しない', () => {
+    assert.equal(li.extractBasicInfo(aged).age, '');
+  });
+  t('LinkedIn：押したボタンから、1人だけの行をたどる。2人以上入った塊は使わない', () => {
+    const row = box('行', ['/talent/profile/AEMAAsampleRow1?project=1', '/talent/profile/AEMAAsampleRow1']);
+    assert.equal(li.linkedinRowOf(box('封筒', [], box('途中', [], row))), row);
+    const all = box('一覧', ['/talent/profile/AEMAAsampleRow1', '/talent/profile/AEMAAsampleRow2']);
+    assert.equal(li.linkedinRowOf(box('ボタン', [], all)), null);
+    assert.equal(li.linkedinRowOf(box('ボタン')), null);
+  });
+  t('LinkedIn：控えが無い送信は、作成中のメッセージの宛先とテンプレート名から控えを作る', () => {
+    const snap = { templateRaw: 'カスタム', bodyText: '本文', subject: '件名' };
+    dialogs = [];
+    assert.equal(li.linkedinPendingAtSend(snap), null);
+    dialogs = [box('メッセージを作成\n架空 花子\nEngineer at Sample Motor Corporation\n教育\nテスト大学、工学部 · 2010年 – 2014年')];
+    const p = li.linkedinPendingAtSend(snap);
+    assert.deepEqual([p.id, p.info.company, p.info.univ, p.info.age, p.templateRaw, p.subject, p.atSend],
+      ['linkedin_AEMAAsampleCandidate', 'Sample Motor Corporation', 'テスト大学', '', 'カスタム', '件名', true]);
+  });
+  t('Green：学位の名前を大学名にしない', () => {
+    const g = make('green');
+    assert.equal(g.extractBasicInfo(box('30歳\n最終学歴\nデータサイエンスとエンジニアリングの学士号大学')).univ, '');
+    assert.equal(g.extractBasicInfo(box('30歳\n最終学歴\nテスト工科大学大学')).univ, 'テスト工科大学');
+  });
+}
+
 console.log(`\n${n} 件 OK`);

@@ -937,6 +937,11 @@ function findCandidateCardsByPlatform() {
     return [];
   }
 
+  // LinkedIn には年齢の欄が無い。下の「◯歳を含む塊」で探すと、自己紹介に「45歳」と書いた人の行だけが
+  // 候補者の行とみなされ、その人の年齢・会社名がほかの全員に付いた（12/15〜17 の100件）。
+  // 候補者の行は、押したボタンから linkedinRowOf でたどる
+  if (platform === 'linkedin') return [];
+
   // mynavi・その他：年齢を含む適度なサイズのカード
   return dedup(Array.from(document.querySelectorAll('div, li, article')).filter(el => {
     const rect = el.getBoundingClientRect();
@@ -1012,6 +1017,38 @@ function highlightAddButton(cardEl) {
   };
   btn.addEventListener('click', dismissHighlight);
   setTimeout(dismissHighlight, 5 * 60 * 1000);
+}
+
+// LinkedIn の一覧で、押したボタンがある候補者の行。封筒アイコンの祖先をたどって、
+// /talent/profile/ のリンクを持つ最小の塊をその候補者の行とみなす。
+// 実機で確認: 封筒アイコンから11段上の div.row__top-section にリンクがある。余裕をみて15段まで遡る。
+// 2人以上のリンクが入った塊は、一覧全体まで遡ってしまったもの。誰の行か決められないので使わない
+// （送信ボタンを押したときに、作成中のメッセージの宛先から読む）
+function linkedinRowOf(btn) {
+  let el = btn;
+  for (let i = 0; el && i < 15; i++, el = el.parentElement) {
+    if (!el.querySelectorAll) continue;
+    const ids = new Set([...el.querySelectorAll('a[href*="/talent/profile/"]')]
+      .map(a => ((a.getAttribute('href') || '').match(/\/talent\/profile\/([A-Za-z0-9_-]{10,})/) || [])[1]).filter(Boolean));
+    if (ids.size) return ids.size === 1 ? el : null;
+  }
+  return null;
+}
+
+// LinkedIn で、開始のボタンから控えられなかった送信（「次の候補者」で続けて送ったときなど）の控えを、
+// 送信ボタンを押した時点の画面から作る。以前は控えが無いとテンプレート名を読む所が無く、
+// テンプレートを選んでいてもポジションが空欄になった。
+// atSend の印は、送信が成立せずに残った控えを次の人に使わず、押すたびに作り直すため
+function linkedinPendingAtSend(snap) {
+  const panel = findLinkedinDetailPanel();
+  const id = panel ? getCandidateId(panel) : '';
+  if (!id) return null;
+  const info = extractBasicInfo(panel);
+  return {
+    id, info, ts: Date.now(), fallbackPosition: _cachedCurrentPosition, atSend: true,
+    templateRaw: snap.templateRaw || '', bodyText: snap.bodyText || '', subject: snap.subject || '',
+    features: readProfileFeaturesFor(id, panel, info),
+  };
 }
 
 function setupClickTracking() {
@@ -3243,7 +3280,9 @@ function extractBasicInfo(cardEl) {
     // 学校名ではなく、大学に言及しただけの文をそのまま拾っていた。
     // 実データで「学生時代にはイギリスの大学」が大学名として記録されていた
     || /(学生時代|時代に|留学|卒業後|在学中|その後|海外の|国内の|などの|といった|における)/.test(s)
-    || /^(?:の|は|に|で|を|と|も|や)/.test(s);
+    || /^(?:の|は|に|で|を|と|も|や)/.test(s)
+    // 「データサイエンスとエンジニアリングの学士号」に種別の「大学」が付いたもの（Green 12/18）。学位の名前で、学校名ではない
+    || /(学士号|修士号|博士号|学位)/.test(s);
   // 海外の大学は「大学」の字を含まないため、日本語の規則では一切拾えず、
   // 学歴が画面に出ていても空欄になっていた（実機で「Northwestern University」
   // 「Santa Barbara City College」を確認）。会社名を誤って拾わないよう、
@@ -3582,7 +3621,9 @@ function extractBasicInfo(cardEl) {
       const school = cardEl.querySelector('a.background-entity__school-link');
       if (school) univ = (school.textContent || '').trim();
     }
-    // LinkedInには年齢が無い。空のままにする（突き合わせは会社名と大学で行う）
+    // LinkedInには年齢の欄が無い。自己紹介などに出てくる「◯歳」を年齢として残さない
+    // （突き合わせは会社名と大学で行う）
+    ageMatch = null;
   } else if (getPlatform() === 'bizreach') {
     // Bizreachのカードは 年齢/新着タグ → 都道府県 → 年収 → 経過時間 → 送信通数(N通) →
     // 会社名 → 部署名 → 学歴… という固定順序で並ぶ(実機で確認)。以前は company = lines[0]
@@ -3999,16 +4040,10 @@ document.addEventListener('click', e => {
       }
     }
 
-    // LinkedIn: 一覧の各行が候補者。封筒アイコンの祖先をたどって、
-    // /talent/profile/ のリンクを持つ最小の塊をその候補者の行とみなす
-    if (!card && getPlatform() === 'linkedin') {
-      // 実機で確認: 封筒アイコンから11段上の div.row__top-section に
-      // /talent/profile/ のリンクがある。余裕をみて15段まで遡る
-      let el = btn;
-      for (let i = 0; el && i < 15; i++, el = el.parentElement) {
-        if (el.querySelector && el.querySelector('a[href*="/talent/profile/"]')) { card = el; break; }
-      }
-    }
+    if (!card && getPlatform() === 'linkedin') card = linkedinRowOf(btn);
+    // 行が決まらないときは、送らずに閉じた前の候補者の控えを残さない（残すと次の人の送信に付く）。
+    // 控えは送信ボタンを押したときに linkedinPendingAtSend が作る
+    if (!card && getPlatform() === 'linkedin') sessionStorage.removeItem('pendingScout');
 
     // Bizreachの「スカウトを作成」は履歴書パネル(ess-resume-detail)の外、下部のバーに
     // 置かれているため contains(btn) が成立しない。実機のログで
@@ -4334,7 +4369,11 @@ document.addEventListener('click', e => {
     // 送信が成立すると画面が切り替わるので、テンプレート名と本文はいま読んで渡す
     try {
       const pr = sessionStorage.getItem('pendingScout');
-      if (pr) {
+      if (getPlatform() === 'linkedin' && (!pr || JSON.parse(pr).atSend)) {
+        sessionStorage.removeItem('pendingScout');
+        const p = linkedinPendingAtSend(readSendFormSnapshot('linkedin'));
+        if (p) sessionStorage.setItem('pendingScout', JSON.stringify(p));
+      } else if (pr) {
         const p = JSON.parse(pr);
         const snap = readSendFormSnapshot(getPlatform());
         // ビズリーチはテンプレート名が送信画面に出たままなので、押した時点の画面の値が
