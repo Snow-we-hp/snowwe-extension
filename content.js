@@ -1377,7 +1377,9 @@ function reportMissingCompany(info) {
     if ((info.company || '').trim()) return;
     if (Date.now() - _reportedNoCompanyAt < 10 * 60 * 1000) return;
     _reportedNoCompanyAt = Date.now();
-    reportRecordFailure('記録はできたが会社名を取れない', { buttonText: _lastButtonText });
+    reportRecordFailure('記録はできたが会社名を取れない', {
+      buttonText: info.droppedCompany ? `${_lastButtonText}｜消した値: ${info.droppedCompany}` : _lastButtonText,
+    });
   } catch (_) {}
 }
 
@@ -3094,6 +3096,35 @@ function candidateBasics(panel) {
   } catch (_) { return {}; }
 }
 
+// RDS の画面の決まった位置から、いまの勤務先を読む。位置で会社名だと分かるので、
+// 会社名らしい言葉（株式会社など）が無くても、大学・病院・長い社名でも、そのまま使える。
+// 実際の画面の文章 5,570人分（2026/7〜12）で、並びは次の2つだけだった：
+//   候補者詳細    現職 →（スカウト履歴あり）→「会社名／職種」→「29歳」
+//   検索の一覧    「大学名」→「会社名」→ 現職 →「2022/10〜現在（3年10ヶ月）」
+// 前は言葉で探し、最後に会社名らしくない値を消していたため、画面に出ている勤務先が空欄になった
+// （国立大学法人○○大学・○○大学病院・株式会社の付かない30字超の社名。一覧では、株式会社の付かない
+// 勤務先のとき隣の大学名の行を拾って消していた。12/18 に2件）。
+// どちらの並びでもなければ空を返し、これまでの探し方に任せる
+function rdsEmployerByPosition(lines) {
+  const usable = s => {
+    const v = (s || '').trim();
+    // 「-」「11」のような、名前になっていない入力は使わない
+    if (v.length < 2 || v.length > 100 || !/[^\d\s　\-－ー―.]/.test(v)) return '';
+    return isMessageLine(v) ? '' : v;
+  };
+  const idx = lines.findIndex(l => l === '現職' || l === '前職');
+  if (idx < 0) return '';
+  if (/^\d{4}\/\d{1,2}\s*[〜~～]/.test(lines[idx + 1] || '')) {
+    const prev = lines[idx - 1] || '';
+    return /^\d{2,3}歳$|万円|社経験$/.test(prev) ? '' : usable(prev);
+  }
+  for (let i = idx + 1; i <= idx + 3 && i < lines.length; i++) {
+    const cut = lines[i].indexOf('／');
+    if (cut > 0 && /^\d{2,3}歳$/.test(lines[i + 1] || '')) return usable(lines[i].slice(0, cut));
+  }
+  return '';
+}
+
 function extractBasicInfo(cardEl) {
   const text = (cardEl.innerText || '');
   let ageMatch = text.match(/(\d{2,3})歳/);
@@ -3276,6 +3307,8 @@ function extractBasicInfo(cardEl) {
 
   // 会社名を抽出
   let company = '';
+  // RDS で、画面の位置から読めた勤務先（言葉で探した値と違い、後の「会社名らしくない」の判定で消さない）
+  const rdsEmployer = getPlatform() === 'rds' ? rdsEmployerByPosition(lines) : '';
   if (getPlatform() === 'ambi') {
     // 詳細パネル(.leftCell、「在籍企業」ラベルの次の行が会社名)は、リストカード
     // (「業界 / 部署」行の直前が会社名)と全く違う構造をしている。送信時点の詳細
@@ -3637,6 +3670,7 @@ function extractBasicInfo(cardEl) {
     company = lines[0] || '';
   }
 
+  const foundCompany = company;
   // company抽出は「大学」「病院」も会社名キーワードとして許容している（「◯◯大学病院」の
   // ような実在の勤務先を拾うため）。しかし学歴欄に単独で「京都大学」とだけ書かれている行
   // （卒業・修了等の語句が同じ行に無く、isEduLineの除外をすり抜ける）が誤って会社名として
@@ -3681,10 +3715,13 @@ function extractBasicInfo(cardEl) {
     company = '';
   }
 
+  if (rdsEmployer) company = rdsEmployer;
+
   if (company.length > 30) {
     const head = company.match(/^[^\s　。、]{2,40}?(?:株式会社|合同会社|有限会社|ホールディングス)/)
       || company.match(/^(?:株式会社|合同会社|有限会社)[^\s　。、]{1,20}/);
-    company = head ? head[0] : '';
+    // RDS の決まった位置から読めた勤務先は、短くできなくても消さない（株式会社の付かない長い社名）
+    company = head ? head[0] : rdsEmployer;
     // 「株式会社資生堂に新卒入社」のように、社名の直後が句読点で区切られず
     // 動詞へ続く場合があるため、入社・勤務を表す語以降を落とす
     company = company.replace(/(?:に新卒入社|に入社|へ入社|に転職|に勤務|にて).*$/, '');
@@ -3695,6 +3732,8 @@ function extractBasicInfo(cardEl) {
     company,
     univ,
     name: '',
+    // RDS で、読んだ値を会社名ではないとして消したときは、何を消したかを失敗の記録に残す（reportMissingCompany）
+    ...(getPlatform() === 'rds' && !company && foundCompany ? { droppedCompany: foundCompany.slice(0, 40) } : {}),
   };
 }
 
