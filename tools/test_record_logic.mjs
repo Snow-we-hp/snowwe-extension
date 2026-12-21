@@ -256,4 +256,54 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
   assert.equal(JSON.stringify(api.mergeFilledInfo({ company: 'A', age: '' }, { company: 'B', age: '39歳', univ: '東京大学' })), JSON.stringify({ company: 'A', age: '39歳', univ: '東京大学' }));
 });
 
+// ── RDS の勤務先（extractBasicInfo を丸ごと動かす。候補者は架空） ──
+{
+  const whole = name => {
+    const i = src.search(new RegExp(`^function ${name}\\(`, 'm'));
+    return src.slice(i, src.indexOf('\n}\n', i) + 2);
+  };
+  const c = vm.createContext({
+    console: { log() {}, warn() {} }, getPlatform: () => 'rds',
+    document: { querySelectorAll: () => [], querySelector: () => null }, window: { innerWidth: 1400 },
+  });
+  vm.runInContext(['rdsEmployerByPosition', 'extractBasicInfo', 'isNotCompanyName', 'isMessageLine', 'cleanUnivName', 'findRDSDetailPanel']
+    .map(whole).join('\n'), c);
+  const read = lines => c.extractBasicInfo({ innerText: lines.join('\n') });
+  const detail = (co, extra = []) => ['候補者詳細', '会員ID：', 'abc123', '生産技術', '他1職種', '現職', ...extra, `${co}／戦略/経営コンサルタント`,
+    '28歳', '600〜650万円', '2社経験', '東京都', 'テスト大学 理工学', 'アピールポイント', '職歴', '株式会社マエ', '学歴', '4年制大学 テスト大学'];
+  const list = (co, univ = 'テスト大学 理工学') => ['最終ログイン日：2026/12/03', '28歳', '600〜650万円', '2社経験', '東京都', univ, co, '現職',
+    '\t2022/10〜現在（3年10ヶ月）', '株式会社マエ', '\t2020/04〜2022/09（2年6ヶ月）', '経験職種', 'マスマーケティング', '現職'];
+  const NAMES = ['株式会社サンプル', '農林中央金庫', '国立大学法人サンプル大学', '学校法人サンプル大学', 'サンプル大学病院', 'サンプル市立高校',
+    'サンプル・アンド・カンパニー・インコーポレイテッド・ジャパン', 'Sample Energy of North America Region', 'サンプル製作所営業部', '東京都庁'];
+
+  t('RDS 候補者詳細：「会社名／職種」の会社名を、大学・病院・長い社名でも消さない', () => {
+    for (const co of NAMES) {
+      const r = read(detail(co));
+      assert.deepEqual([r.company, r.univ, r.age], [co, 'テスト大学', '28歳']);
+      assert.equal(read(detail(co, ['スカウト履歴あり'])).company, co);
+    }
+  });
+  t('RDS 検索の一覧：現職のすぐ上を会社名にし、大学名の行や1つ前の勤務先を拾わない', () => {
+    for (const co of NAMES) {
+      const r = read(list(co));
+      assert.deepEqual([r.company, r.univ], [co, 'テスト大学']);
+      assert.equal(read(list(co, 'University of Sample')).company, co);
+    }
+  });
+  t('RDS：株式会社の付く長い社名は、これまでどおり短くする', () => {
+    assert.equal(read(detail('サンプルグループホールディングス株式会社（2015年よりサンプル不動産株式会社出向中）')).company, 'サンプルグループホールディングス');
+  });
+  t('RDS：名前になっていない入力・スカウトの本文は会社名にしない。並びが違うときはこれまでの探し方', () => {
+    const only = co => detail(co).filter(l => l !== '株式会社マエ');
+    assert.equal(read(only('-')).company, '');
+    assert.equal(read(only('11')).company, '');
+    assert.equal(c.rdsEmployerByPosition(['現職', '株式会社Snow-we.Inc／営業', '30歳']), '');
+    assert.equal(c.rdsEmployerByPosition(['30歳', '現職', '2022/10〜現在']), '');
+    assert.equal(c.rdsEmployerByPosition(['株式会社サンプル', '現職', '営業']), '');
+    assert.equal(read(['株式会社サンプル', '現職', '営業', '30歳']).company, '株式会社サンプル');
+    const r = read(['サンプル大学 理学部', '現職', '営業', '30歳']);
+    assert.deepEqual([r.company, r.droppedCompany], ['', 'サンプル大学 理学部']); // 消した値は残す
+  });
+}
+
 console.log(`\n${n} 件 OK`);
