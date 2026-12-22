@@ -1,0 +1,39 @@
+# 拡張機能の既存ロジックテスト。実際の媒体・API・本番DBには接続しない。
+name: Extension CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript の構文検査
+        run: |
+          set -euo pipefail
+          for file in *.js; do
+            node --check "$file"
+          done
+      - name: ロジックテスト
+        run: |
+          set -euo pipefail
+          for test_file in tools/test_*.mjs; do
+            node "$test_file"
+          done
