@@ -38,7 +38,7 @@ function pick(name) {
 
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
   'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'POSITION_FIRMS', 'firmOfPosition', 'templateConflictsWithBody', 'NOT_SEND_REQUESTS',
-  'LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE', 'linkedinUnivFromLines',
+  'LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE', 'isSchoolPhrase', 'linkedinUnivFromLines', 'isLongCompanyName',
   'acceptDodaxReread', 'mergeFilledInfo'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
@@ -245,6 +245,23 @@ t('LinkedIn の大学名：「教育」欄から読む。学校が複数なら�
   assert.equal(f([]), '');
 });
 
+t('長い社名は社名とみなし、社名を含む文章は社名とみなさない（12/21 ビズリーチ、12/22〜23 LinkedIn の実例）', () => {
+  const f = api.isLongCompanyName;
+  for (const v of ['マッキンゼー・アンド・カンパニー・インコーポレイテッド・ジャパン', 'Tokyo Electric Power Company Holdings, Incorporated',
+    'NEC Networks & System Integration Corporation']) assert.equal(f(v), true, v);
+  for (const v of ['MDロジス株式会社に新卒入社。国内物流センターの運営を担当', '大手メーカーにて新規事業の立ち上げとグローバル展開を担当しながら海外拠点を統括',
+    'Sample Cloud helping customers build things', 'Aの事業開発｜Bの経営企画｜Cのアライアンス', 'あ'.repeat(81), '']) assert.equal(f(v), false, v);
+});
+
+t('LinkedIn の大学名：文の切れ端を大学名にしない（12/22「早稲田大学を経て」・12/23「東京電力（TEPCO）と アーカンソー大学」の実例）', () => {
+  const f = api.linkedinUnivFromLines;
+  assert.equal(f(['早稲田大学を経て、サンプル社に入社', '教育  上智大学、経済学部 · 2003年 – 2007年']), '上智大学');
+  assert.equal(f(['早稲田大学を経て、サンプル社に入社']), '');
+  assert.equal(f(['東京電力（TEPCO）と アーカンソー大学、共同研究']), '');
+  assert.equal(f(['教育', 'サンプルと テスト大学、共同研究', '上智大学、経済学部 · 2003年 – 2007年']), '上智大学');
+  for (const v of ['お茶の水女子大学', 'ものつくり大学', 'Keio University (慶應義塾大学)', 'Niigata University | 新潟大学']) assert.equal(f(['教育', v]), v);
+});
+
 t('doda X：読み直した番号は8桁の会員番号で、会社名が食い違わないときだけ使う。空欄だけ埋める', () => {
   const ok = api.acceptDodaxReread;
   assert.equal(ok({ company: '株式会社A' }, { id: 'dodax_00123456', info: { company: '株式会社A', age: '39歳' } }), true);
@@ -266,7 +283,7 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
     console: { log() {}, warn() {} }, getPlatform: () => 'rds',
     document: { querySelectorAll: () => [], querySelector: () => null }, window: { innerWidth: 1400 },
   });
-  vm.runInContext(['rdsEmployerByPosition', 'extractBasicInfo', 'isNotCompanyName', 'isMessageLine', 'cleanUnivName', 'findRDSDetailPanel']
+  vm.runInContext(['rdsEmployerByPosition', 'extractBasicInfo', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'findRDSDetailPanel']
     .map(whole).join('\n'), c);
   const read = lines => c.extractBasicInfo({ innerText: lines.join('\n') });
   const detail = (co, extra = []) => ['候補者詳細', '会員ID：', 'abc123', '生産技術', '他1職種', '現職', ...extra, `${co}／戦略/経営コンサルタント`,
@@ -331,7 +348,7 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
     });
     vm.runInContext(['LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE'].map(line).join('\n') + '\n'
       + ['findCandidateCardsByPlatform', 'linkedinRowOf', 'linkedinPendingAtSend', 'findLinkedinDetailPanel', 'findGreenDetailPanel', 'findAMBIDetailPanel', 'getCandidateId', 'extractBasicInfo',
-        'rdsEmployerByPosition', 'isNotCompanyName', 'isMessageLine', 'cleanUnivName', 'readLinkedinCurrentCompany', 'linkedinUnivFromLines'].map(whole).join('\n'), c);
+        'rdsEmployerByPosition', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'readLinkedinCurrentCompany', 'isSchoolPhrase', 'linkedinUnivFromLines'].map(whole).join('\n'), c);
     return c;
   };
   const li = make('linkedin');
@@ -358,6 +375,21 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
     const p = li.linkedinPendingAtSend(snap);
     assert.deepEqual([p.id, p.info.company, p.info.univ, p.info.age, p.templateRaw, p.subject, p.atSend],
       ['linkedin_AEMAAsampleCandidate', 'Sample Motor Corporation', 'テスト大学', '', 'カスタム', '件名', true]);
+  });
+  t('LinkedIn・ビズリーチ：31文字以上の社名を消さない。文章は消す', () => {
+    const co = 'Tokyo Electric Power Company Holdings, Incorporated';
+    assert.equal(li.extractBasicInfo(box(`架空 花子\nEngineer at ${co}\n教育\nテスト大学`)).company, co);
+    // 職歴の一覧（会社のページへのリンク）から読む画面
+    const link = { textContent: co };
+    const row = { innerText: 'Engineer 2020年 – 現在', querySelector: () => null, querySelectorAll: () => [link] };
+    const card = { ...box('架空 花子\n職歴\n教育\nテスト大学'), querySelector: q => (q === '.experience-card ul' ? { children: [row] } : null) };
+    assert.equal(li.extractBasicInfo(card).company, co);
+    assert.equal(li.extractBasicInfo(box('架空 花子\nManager, Sample Motor Corporation')).company, 'Sample Motor Corporation');
+    const biz = make('bizreach');
+    const read = v => biz.extractBasicInfo(box(`38歳\n在籍企業名：${v}\nテスト大学`)).company;
+    const mc = 'マッキンゼー・アンド・カンパニー・インコーポレイテッド・ジャパン';
+    assert.equal(read(mc), mc);
+    assert.equal(read('大手メーカーにて新規事業の立ち上げとグローバル展開を担当しながら海外拠点を統括'), '');
   });
   t('Green：学位の名前を大学名にしない', () => {
     const g = make('green');

@@ -2924,6 +2924,20 @@ function isNotCompanyName(s) {
   return false;
 }
 
+// 会社名として長すぎる値（30文字超）が、社名そのものか、社名を含む文章か。
+// 以前は30文字を超えて「株式会社」などが無い値を一律に消していたため、
+// 「マッキンゼー・アンド・カンパニー・インコーポレイテッド・ジャパン」（32文字）や
+// 「Tokyo Electric Power Company Holdings, Incorporated」のような長い社名が空欄になっていた
+// （2026-12-21 ビズリーチ、12/22〜23 LinkedIn）。
+// 句読点や、入社・担当などの文章の言葉が無く、80文字までなら社名とみなす
+function isLongCompanyName(v) {
+  const s = String(v || '').trim();
+  if (!s || s.length > 80) return false;
+  if (/[。、！？!?|｜\n]/.test(s)) return false;
+  if (/\b(helping|leading|building|focused|passionate|responsible|specializing|I|we|my)\b/i.test(s)) return false;
+  return !/(入社|転職|勤務|在籍|従事|担当|所属|経験|推進|として|において|にて|ました|ます|です|している|および)/.test(s);
+}
+
 function isMessageLine(line) {
   const l = (line || '').trim();
   if (!l) return true;
@@ -2985,6 +2999,10 @@ const LINKEDIN_SCHOOL_RE = /(大学|高専|高等専門学校|専門学校|高�
 const LINKEDIN_NARROW_SCHOOL_RE = /(大学|大学院|高専|College|University)/i;
 const LINKEDIN_GRAD_RE = /(大学院|研究科|修士|博士|Graduate|Business School|MBA|Master|Ph\.?\s?D|Doctor)/i;
 const LINKEDIN_BACHELOR_RE = /(学士|学部|Bachelor|\bB\.?A\b|\bB\.?S\.?c?\b|\bBBA\b|\bB\.?Eng\b)/;
+// 学校名ではなく、文の切れ端か（「早稲田大学を経て」「東京電力（TEPCO）と アーカンソー大学」が大学名として記録された）
+function isSchoolPhrase(s) {
+  return /(大学院|大学|高専)(を|から|で|にて|に|へ|卒|在学|時代|の|と)/.test(s) || /[とをでへ][\s　]/.test(s);
+}
 const LINKEDIN_UNIV_LEVEL_RE = /(大学|高専|高等専門学校|College|Universit|Universidad|Institute|Institut|Polytechnic|Hochschule|[ÉE]cole)/i;
 function linkedinUnivFromLines(lines) {
   const ls = (lines || []).map(l => String(l || '').trim());
@@ -2999,7 +3017,7 @@ function linkedinUnivFromLines(lines) {
       // 読み上げ用のラベル行（「プロフィールの学歴です」）
       if (/学歴です$/.test(l)) continue;
       const school = head(l);
-      if (school && school.length <= 80 && LINKEDIN_SCHOOL_RE.test(school)) entries.push({ school, line: l });
+      if (school && school.length <= 80 && LINKEDIN_SCHOOL_RE.test(school) && !isSchoolPhrase(school)) entries.push({ school, line: l });
     }
     if (entries.length) {
       const chosen = entries.find(e => LINKEDIN_BACHELOR_RE.test(e.line))
@@ -3009,7 +3027,10 @@ function linkedinUnivFromLines(lines) {
     }
   }
   // 「教育」の見出しが無い画面は以前どおり、カード全体から狭い語で探す
-  const any = ls.find(l => LINKEDIN_NARROW_SCHOOL_RE.test(l)) || '';
+  // 自己紹介などの文より、「教育  〇〇大学、…」の行を先に見る。文の切れ端は大学名にしない
+  const usable = ls.filter(l => LINKEDIN_NARROW_SCHOOL_RE.test(l)
+    && !isSchoolPhrase(head(l).replace(/^(教育|学歴)[\s　]+/, '')));
+  const any = usable.find(l => /^(教育|学歴)[\s　]+/.test(l)) || usable[0] || '';
   // 一覧の行は「教育  名古屋大学、…」のように見出しと同じ行に出るので、見出しの語は外す
   const u = any ? head(any).replace(/^(教育|学歴)[\s　]+/, '') : '';
   return LINKEDIN_NARROW_SCHOOL_RE.test(u) ? u : '';
@@ -3558,7 +3579,9 @@ function extractBasicInfo(cardEl) {
       && !hasPeriod(l)
       && /(株式会社|合同会社|有限会社|Inc\.?|Corp|Ltd|LLC|GmbH)/i.test(l));
     if (headline) {
-      company = headline.split(/[|｜,，]/).map(x => x.trim()).filter(Boolean).pop() || '';
+      // 「〇〇 Holdings, Incorporated」の「,」は社名の一部なので区切らない（「Incorporated」だけが残るため）
+      company = headline.split(/[|｜]|[,，](?!\s*(?:Inc|Ltd|LLC|Corp|Co\.|Limited|K\.K))/i).map(x => x.trim()).filter(Boolean).pop() || '';
+      company = company.replace(/^.+\s+at\s+(?=\S)/, '');
     }
     // 英語の見出しは区切り文字ではなく「役職 at 会社名」と書く（LinkedInの標準）。
     // 実データで「Market Data Analyst at Nissan Motor Corporation」から会社名を
@@ -3761,8 +3784,9 @@ function extractBasicInfo(cardEl) {
   if (company.length > 30) {
     const head = company.match(/^[^\s　。、]{2,40}?(?:株式会社|合同会社|有限会社|ホールディングス)/)
       || company.match(/^(?:株式会社|合同会社|有限会社)[^\s　。、]{1,20}/);
-    // RDS の決まった位置から読めた勤務先は、短くできなくても消さない（株式会社の付かない長い社名）
-    company = head ? head[0] : rdsEmployer;
+    // RDS の決まった位置から読めた勤務先は、短くできなくても消さない（株式会社の付かない長い社名）。
+    // ほかの媒体も、文章ではなく社名そのものなら消さない
+    company = head ? head[0] : (rdsEmployer || (isLongCompanyName(company) ? company : ''));
     // 「株式会社資生堂に新卒入社」のように、社名の直後が句読点で区切られず
     // 動詞へ続く場合があるため、入社・勤務を表す語以降を落とす
     company = company.replace(/(?:に新卒入社|に入社|へ入社|に転職|に勤務|にて).*$/, '');
