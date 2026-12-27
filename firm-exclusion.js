@@ -163,11 +163,44 @@ function findFirmHit(m, compact, loose) {
   return '';
 }
 
+// 候補者の画面に一緒に出ている「こちらが送ったスカウト」の部分を、プロフィールの文章から取り除く。
+//
+// リクナビHRTech（RDS）のスカウトルームでは、候補者の右の欄に「スカウト履歴」（過去に送った
+// スカウトの件名と本文）と、これから送る欄（求人票・件名・本文）が並ぶ。これがプロフィールに
+// 混ざると、こちらが紹介したファーム（ベイカレント・PwC・アクセンチュアなど）を在籍歴と読んで、
+// そのファームの求人をすべて外してしまう（実機で 7ファーム・808件が外れた）。
+//
+// 取り除くもの
+//   ・「スカウト履歴」「求人票」などの見出しから、次のプロフィールの見出し（行頭の「職務経歴」「学歴」など）まで
+//   ・「スカウト送信」で始まる行（過去のスカウトの件名）と、Snow-we を名乗る行（こちらの本文）
+const SCOUT_SECTION_STARTS = ['スカウト履歴', 'スカウト送信履歴', 'メッセージ履歴', '候補者評価', '求人票'];
+const PROFILE_HEADING_RE = /(^|\n)[ \t　]*(職務経歴|職務要約|職歴|経験社数|経験職種|経験業種|最終学歴|学歴|スキル|資格|語学|自己PR|希望年収|転職理由|プロフィール)/g;
+const SCOUT_LINE_RE = /^.*(スカウト送信|Snow-we|snow-we|スノーウィー|ご経歴を拝見|貴方様|もっとみる).*$/gm;
+
+function stripScoutHistory(text) {
+  let out = String(text || '');
+  for (let guard = 0; guard < 20; guard++) {
+    let start = -1;
+    let marker = '';
+    for (const m of SCOUT_SECTION_STARTS) {
+      const i = out.indexOf(m);
+      if (i >= 0 && (start < 0 || i < start)) { start = i; marker = m; }
+    }
+    if (start < 0) break;
+    PROFILE_HEADING_RE.lastIndex = start + marker.length;
+    const next = PROFILE_HEADING_RE.exec(out);
+    const end = next ? next.index + next[1].length : out.length;
+    out = out.slice(0, start) + out.slice(end);
+  }
+  return out.replace(SCOUT_LINE_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 // 職務経歴の文章に出てくるファームを返す。
 // 戻り値: [{ key, name, hit }]（hit は見つかった語。画面で理由として見せる）
 function detectFormerFirms(profileText) {
-  const compact = normalizeFirmText(profileText);
-  const loose = normalizeFirmTextLoose(profileText);
+  const own = stripScoutHistory(profileText);
+  const compact = normalizeFirmText(own);
+  const loose = normalizeFirmTextLoose(own);
   const found = [];
   for (const m of _FIRM_MATCHERS) {
     const hit = findFirmHit(m, compact, loose);
@@ -222,7 +255,7 @@ function describeFirmExclusion(formerFirms, removedCount) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    FIRM_GROUPS, normalizeFirmText, detectFormerFirms, positionFirmKey,
+    FIRM_GROUPS, normalizeFirmText, detectFormerFirms, positionFirmKey, stripScoutHistory,
     excludeFormerFirmPositions, describeFirmExclusion,
   };
 }

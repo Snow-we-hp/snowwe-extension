@@ -1020,6 +1020,9 @@ const SHORTLIST_SIZE = 30;
 
 async function suggestPosition(apiKey, profileText) {
   apiKey = sanitizeApiKey(apiKey);
+  // 画面に一緒に出ている「こちらが送ったスカウト」は、候補者の経歴ではないので外す（firm-exclusion.js）。
+  // 混ざると、紹介したファームを在籍歴と読んだり、スカウトの文面に近い求人を探したりしてしまう
+  profileText = stripScoutHistory(profileText);
 
   // ポジションマスタの正は候補者管理システムのAPI。全ファーム・全件にURLと
   // 職務内容・応募要件が揃っている。ただし要件込みの全件は約4MBあってAIに
@@ -2672,7 +2675,7 @@ async function refreshChatCandidate() {
 
   let matches = [];
   try {
-    const res = await chrome.runtime.sendMessage({ type: 'matchPositions', profileText, limit: 12 });
+    const res = await chrome.runtime.sendMessage({ type: 'matchPositions', profileText: stripScoutHistory(profileText), limit: 12 });
     // 提案タブと同じく、在籍歴のあるファームの求人は出さない
     if (res?.ok && res.positions?.length) {
       matches = excludeFormerFirmPositions(res.positions, detectFormerFirms(profileText)).kept;
