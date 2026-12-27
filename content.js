@@ -409,13 +409,13 @@ async function supabaseUserFetch(url, init = {}) {
   return res;
 }
 
+// 送信の取りこぼし（scout_record_failures）と AI の判定の直し（ai_feedback）を書く。
+// ログイン中はその人の鍵で送る（公開キーでの書き込みは Supabase 側で閉じていくため）
 async function supabaseInsert(table, data) {
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
+    const res = await supabaseUserFetch(`${SUPABASE_URL}/rest/v1/${table}`, {
       method: 'POST',
       headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`,
         'Content-Type': 'application/json',
         'Prefer': 'return=minimal'
       },
