@@ -795,7 +795,7 @@ function buildPositionRequirementsText(row) {
 // アクセンチュア偏重(175/250)でURLを持たず、歓迎スキル・求める人物像は全件空
 // だったのに対し、こちらは全ファーム・全件にURLと職務内容・応募要件が揃っている。
 // Supabase経路はAPIに到達できないときのフォールバックとして残す。
-const POSITIONS_API_URL = 'https://143-198-195-132.nip.io/api/positions';
+const POSITIONS_API_URL = 'https://scout.snow-we.jp/api/positions';
 const POSITIONS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 // firm列は英語表記で入っているため、スカウト文面にそのまま差し込めない
@@ -904,7 +904,7 @@ async function scoutApiHeaders(extra = {}) {
 // 社内ナレッジ（scout側のFAQ）。相談タブが参照する。
 // ポジションと同じ認証・同じ経路で取る。Supabaseの公開鍵で直接読むと、
 // 拡張機能のリポジトリが公開されている以上、誰でも読める状態になる
-const KNOWLEDGE_API_URL = 'https://143-198-195-132.nip.io/api/knowledge';
+const KNOWLEDGE_API_URL = 'https://scout.snow-we.jp/api/knowledge';
 
 async function fetchKnowledgeApi() {
   const res = await fetch(KNOWLEDGE_API_URL, { headers: await scoutApiHeaders() });
