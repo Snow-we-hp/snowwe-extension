@@ -892,8 +892,10 @@ async function getPositionsApiToken() {
 // この印は拡張機能が自分で付けるので、確実に届くという点だけ
 const SNOWWE_CLIENT_HEADER = { 'X-Snowwe-Client': 'extension' };
 
+// 鍵は、設定画面で入れた合言葉（動作確認用）があればそれ、無ければ会社の Google アカウントで
+// ログインした人の鍵（Supabase）。印はだれでも付けられるので、scout 側はこの鍵で確かめる（1.105.3〜）
 async function scoutApiHeaders(extra = {}) {
-  const token = await getPositionsApiToken();
+  const token = (await getPositionsApiToken()) || (await getSupabaseAccessToken().catch(() => null));
   return {
     ...SNOWWE_CLIENT_HEADER,
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
