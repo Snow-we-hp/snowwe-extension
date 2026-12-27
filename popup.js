@@ -630,7 +630,9 @@ $('copy-template-btn').addEventListener('click', async () => {
   let template;
   let usedFull = true;
   try {
-    template = await buildFullTemplate(personalized, positionName);
+    const full = await buildFullTemplate(personalized, positionName);
+    template = full.text;
+    showTrackRecordWarning(full.trackRecordReview);
   } catch (e) {
     // ポジションマスタに無い・APIに届かない場合は、拡張機能内蔵の簡易テンプレートで出す。
     // 文面が短くなるだけで、コピーできない状態にはしない
@@ -659,7 +661,22 @@ $('copy-template-btn').addEventListener('click', async () => {
 async function buildFullTemplate(personalizedLine, positionName) {
   const res = await chrome.runtime.sendMessage({ type: 'getScoutTemplate', label: positionName });
   if (!res?.ok || !res.body) throw new Error(res?.error || 'テンプレートを取得できませんでした');
-  return insertPersonalizedLine(res.body, personalizedLine);
+  return { text: insertPersonalizedLine(res.body, personalizedLine), trackRecordReview: res.trackRecordReview || null };
+}
+
+// 候補者管理システムで、見直していない新しい内定があるときだけ出す。
+// 文面の実績（オファー獲得の人数など）は「設定 → 実績の数字」で人が直すので、
+// 新しい内定のあとに直し忘れたまま送らないよう、コピーしたときに気づけるようにする
+function showTrackRecordWarning(review) {
+  const el = $('track-record-warn');
+  if (!el) return;
+  if (review && review.message) {
+    el.textContent = review.message;
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+    el.textContent = '';
+  }
 }
 
 // パーソナライズ文は「当方の経験上、面接次第では〜」の直前に入れる。
@@ -1336,9 +1353,13 @@ function renderSuggestion(result) {
         const personalized = $('result-text').textContent.trim();
         if (!personalized) throw new Error('パーソナライズ文を生成できませんでした');
         tmplBtn.textContent = '文面を作成中...';
-        const template = await buildFullTemplate(personalized, s.position);
-        await navigator.clipboard.writeText(template);
-        tmplBtn.textContent = 'コピーしました';
+        const full = await buildFullTemplate(personalized, s.position);
+        await navigator.clipboard.writeText(full.text);
+        showTrackRecordWarning(full.trackRecordReview);
+        // この画面からは上の知らせが見えないことがあるので、ボタンにも出す
+        tmplBtn.textContent = full.trackRecordReview
+          ? 'コピーしました（実績の数字が最新でないかもしれません。Scout の「設定 → 実績の数字」を見てください）'
+          : 'コピーしました';
       } catch (e) {
         tmplBtn.textContent = `できませんでした：${e.message}`;
       }
