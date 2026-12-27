@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const require = createRequire(import.meta.url);
 const {
-  detectFormerFirms, positionFirmKey, excludeFormerFirmPositions, describeFirmExclusion,
+  detectFormerFirms, positionFirmKey, excludeFormerFirmPositions, describeFirmExclusion, stripScoutHistory,
 } = require('../firm-exclusion.js');
 
 let passed = 0;
@@ -14,6 +14,47 @@ function test(name, fn) {
   catch (e) { console.log(`FAIL ${name}\n     ${e.message}`); process.exitCode = 1; }
 }
 const keys = text => detectFormerFirms(text).map(f => f.key).sort();
+
+// ── こちらが送ったスカウトを在籍歴と読まない（RDS のスカウトルーム） ──
+const RDS_SCOUTROOM = `45歳 1400〜1500万円 1社経験 東京都 同志社大学
+住友ファーマ株式会社 現職 2003/04〜現在（23年9ヶ月）
+職務経歴
+経理・財務部門で連結決算と管理会計を担当
+候補者評価
+評価は、スカウトルーム内で共有されます。
+A B C 未評価に戻す
+スカウト履歴
+スカウト送信
+ベイカレントの新設ポジション、財務・会計管理のFASグループで今後のキャリアの幅を広げませんか？
+2026/07/25 株式会社Snow-we.Inc 桝井 浩二良
+候補者様
+初めまして。ハイクラス転職エージェント、株式会社Snow-we.Incの桝井と申します。
+この度、貴方様のご経歴における財務領域での魅力的なご実績及びビジネススキルを拝見し、ご連絡を差…
+…もっとみる
+スカウト送信 PwCアドバイザリー／チームワーク重視の温厚な社風・教育とサポート体制充実
+2026/06/28 株式会社Snow-we.Inc 桝井 浩二良
+求人票 必須 アクセンチュア コンサルタント職 編集
+件名 必須
+本文 必須`;
+
+test('RDS のスカウト履歴・送る欄に出るファームは、在籍歴にしない', () => {
+  assert.deepEqual(keys(RDS_SCOUTROOM), []);
+  const own = stripScoutHistory(RDS_SCOUTROOM);
+  assert.match(own, /住友ファーマ株式会社/);
+  assert.match(own, /連結決算と管理会計/);
+  assert.doesNotMatch(own, /ベイカレント|PwC|アクセンチュア|Snow-we/);
+});
+
+test('スカウト履歴のあとに続くプロフィールは残す', () => {
+  const t = `スカウト履歴\nスカウト送信 デロイトの求人\n株式会社Snow-we.Inc\n職務経歴\nPwCコンサルティング合同会社 2019年〜現在`;
+  assert.deepEqual(keys(t), ['PwC']);
+});
+
+test('スカウト履歴が無いプロフィールは、そのまま', () => {
+  const t = 'アクセンチュア株式会社 2018年4月〜現在\nビジネススキルを活かした業務改革';
+  assert.equal(stripScoutHistory(t), t);
+  assert.deepEqual(keys(t), ['Accenture']);
+});
 
 // ── 経歴の中のファーム名を見つける（表記ゆれ） ──
 test('アクセンチュアの表記ゆれ', () => {
