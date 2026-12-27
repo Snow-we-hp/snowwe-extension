@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Snow-we スカウト パーソナライズ生成",
-  "version": "1.105.3",
+  "version": "1.106.0",
   "description": "候補者プロフィールからパーソナライズ文を1〜2文で自動生成します",
   "icons": {
     "16": "icons/icon16.png",
@@ -120,6 +120,28 @@
       "run_at": "document_start",
       "all_frames": true,
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://bizreach.biz/*",
+        "https://www.bizreach.biz/*",
+        "https://*.bizreach.biz/*",
+        "https://es-support.jp/*",
+        "https://doda-x.jp/*",
+        "https://x.doda.jp/*",
+        "https://search.doda-x.jp/*",
+        "https://*.hrtech.rikunabi.com/*"
+      ],
+      "js": [
+        "reply-capture/core.js",
+        "reply-capture/parse.js",
+        "reply-capture/content.js",
+        "reply-capture/bizreach.js",
+        "reply-capture/rds.js",
+        "reply-capture/auto.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ]
 }

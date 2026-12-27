@@ -1994,3 +1994,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+// ── 返信の自動記録（reply-capture/）──────────────────────────────────────
+// 候補者のやり取りを開いたら返信を記録し、スカウト統計の受け付けの表に入れる。
+// いちばん最後に、try で囲んで読み込む（ここで失敗しても、上のスカウトの送信の記録には影響しない）。
+try {
+  importScripts('reply-capture/core.js', 'reply-capture/bg.js');
+} catch (e) {
+  console.warn('[Snow-we] 返信の自動記録を読み込めませんでした', e);
+}
