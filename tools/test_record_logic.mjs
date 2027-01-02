@@ -39,7 +39,7 @@ function pick(name) {
 const names = ['isSameLocalDay', 'recordedMessage', 'dodaxMemberNumbersIn', 'UNSURE_CANDIDATE_REMARK', 'judgeRepeatedSendRequest',
   'RECORD_DEDUPE_MS', 'SAME_SEND_EVENT_MS', 'needsCandidateRecheck', 'dodaxHeaderBasics', 'PREFECTURES', 'residenceFromPanelText', 'prefectureTokenIn', 'HEADER_BLOCK_MAX_CHARS', 'residenceNearAge', 'positionFromScoutBody', 'POSITION_FIRMS', 'firmOfPosition', 'templateConflictsWithBody', 'NOT_SEND_REQUESTS',
   'LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE', 'isSchoolPhrase', 'linkedinUnivFromLines', 'isLongCompanyName',
-  'acceptDodaxReread', 'mergeFilledInfo'];
+  'acceptDodaxReread', 'mergeFilledInfo', 'trimFaculty', 'cleanUnivName'];
 const ctx = vm.createContext({ console });
 vm.runInContext(names.map(pick).join('\n') +
   `\n;globalThis.api = { ${names.join(', ')} };`, ctx);
@@ -253,6 +253,28 @@ t('長い社名は社名とみなし、社名を含む文章は社名とみな�
     'Sample Cloud helping customers build things', 'Aの事業開発｜Bの経営企画｜Cのアライアンス', 'あ'.repeat(81), '']) assert.equal(f(v), false, v);
 });
 
+t('大学名：「○○大学院大学」「○○大学専門職大学院」の末尾を落とさない（RDS 12/30「大学院」の実例）', () => {
+  const same = ['大学院大学', '北陸先端科学技術大学院大学', 'グロービス経営大学院大学', '明治大学専門職大学院', 'テスト大学法科大学院', 'テスト大学大学院', '日本航空大学校'];
+  for (const v of same) assert.equal(api.cleanUnivName(v), v);
+  // 学校の種別が重なった表示は、これまでどおり縮める（Green）
+  for (const [raw, want] of [['シンガポール国立大学大学', 'シンガポール国立大学'], ['首都大学東京大学', '首都大学東京'], ['金沢大学大学院大学院', '金沢大学大学院'],
+    ['金沢大学大学院大学', '金沢大学大学院'], ['東北電子専門学校専門学校', '東北電子専門学校'], ['東京大学大学院工学系研究科', '東京大学大学院']]) assert.equal(api.cleanUnivName(raw), want);
+});
+
+t('大学名：学校名の欄に書かれた学部・研究科を落とし、ほかの書き方は変えない（ビズリーチ 12/31 の実例）', () => {
+  for (const [raw, want] of [
+    ['テスト大学 文学部 人文学科 社会学専修（社会政策•統計）', 'テスト大学'],
+    ['信州大学農学部', '信州大学'], ['関西学院大学経済学部', '関西学院大学'], ['専修大学 経済学部', '専修大学'],
+    ['一橋大学大学院 経営管理研究科 経営管理プログラム（MBA）', '一橋大学大学院'], ['東京工業大学 大学院生命理工学研究科', '東京工業大学大学院'],
+    ['北海道大学大学院理学院', '北海道大学大学院'], ['北海道大学工学院', '北海道大学'],
+    ['奈良先端科学技術大学院大学 情報科学研究科', '奈良先端科学技術大学院大学'], ['首都大学東京 都市教養学部', '首都大学東京'],
+    ['国立大学法人テスト大学 工学部', 'テスト大学'],
+  ]) assert.equal(api.trimFaculty(raw), want);
+  for (const v of ['', '上智', '大学院大学至善館', '九州大学 大学院', '首都大学東京（現 東京都立大学）', '大阪市立大学（現 大阪公立大学）', '早稲田大学法大学院',
+    'エモリー大学 ゴイズエタ経営大学院', '中央大学ビジネススクール', 'パリ政治学院', '関西学院大学', 'トリニティ・カレッジ（ダブリン大学）',
+    'University of California San Diego, Rady School of Management', '長崎県立鹿町工業高等学校']) assert.equal(api.trimFaculty(v), v);
+});
+
 t('LinkedIn の大学名：文の切れ端を大学名にしない（12/22「早稲田大学を経て」・12/23「東京電力（TEPCO）と アーカンソー大学」の実例）', () => {
   const f = api.linkedinUnivFromLines;
   assert.equal(f(['早稲田大学を経て、サンプル社に入社', '教育  上智大学、経済学部 · 2003年 – 2007年']), '上智大学');
@@ -283,7 +305,7 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
     console: { log() {}, warn() {} }, getPlatform: () => 'rds',
     document: { querySelectorAll: () => [], querySelector: () => null }, window: { innerWidth: 1400 },
   });
-  vm.runInContext(['rdsEmployerByPosition', 'extractBasicInfo', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'findRDSDetailPanel']
+  vm.runInContext(['rdsEmployerByPosition', 'extractBasicInfo', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'trimFaculty', 'findRDSDetailPanel']
     .map(whole).join('\n'), c);
   const read = lines => c.extractBasicInfo({ innerText: lines.join('\n') });
   const detail = (co, extra = []) => ['候補者詳細', '会員ID：', 'abc123', '生産技術', '他1職種', '現職', ...extra, `${co}／戦略/経営コンサルタント`,
@@ -298,6 +320,11 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
       const r = read(detail(co));
       assert.deepEqual([r.company, r.univ, r.age], [co, 'テスト大学', '28歳']);
       assert.equal(read(detail(co, ['スカウト履歴あり'])).company, co);
+    }
+  });
+  t('RDS：学歴欄の「○○大学院大学」をそのまま記録する', () => {
+    for (const u of ['大学院大学', '北陸先端科学技術大学院大学', 'テスト大学大学院']) {
+      assert.equal(read(detail('株式会社サンプル').map(l => l.replace('4年制大学 テスト大学', `大学院 ${u}`))).univ, u);
     }
   });
   t('RDS 検索の一覧：現職のすぐ上を会社名にし、大学名の行や1つ前の勤務先を拾わない', () => {
@@ -348,7 +375,7 @@ t('doda X：読み直した番号は8桁の会員番号で、会社名が食い�
     });
     vm.runInContext(['LINKEDIN_SCHOOL_RE', 'LINKEDIN_NARROW_SCHOOL_RE', 'LINKEDIN_GRAD_RE', 'LINKEDIN_BACHELOR_RE', 'LINKEDIN_UNIV_LEVEL_RE'].map(line).join('\n') + '\n'
       + ['findCandidateCardsByPlatform', 'linkedinRowOf', 'linkedinPendingAtSend', 'findLinkedinDetailPanel', 'findGreenDetailPanel', 'findAMBIDetailPanel', 'getCandidateId', 'extractBasicInfo',
-        'rdsEmployerByPosition', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'readLinkedinCurrentCompany', 'isSchoolPhrase', 'linkedinUnivFromLines'].map(whole).join('\n'), c);
+        'rdsEmployerByPosition', 'isNotCompanyName', 'isLongCompanyName', 'isMessageLine', 'cleanUnivName', 'trimFaculty', 'readLinkedinCurrentCompany', 'isSchoolPhrase', 'linkedinUnivFromLines'].map(whole).join('\n'), c);
     return c;
   };
   const li = make('linkedin');
