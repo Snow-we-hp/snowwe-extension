@@ -3765,12 +3765,12 @@ function extractBasicInfo(cardEl) {
   // 一覧カードからクラスで取れていれば、それを最優先にする（上のコメントの理由）
   if (dodaxCard) {
     if (dodaxCard.company) company = dodaxCard.company;
-    if (dodaxCard.univ) univ = dodaxCard.univ;
+    if (dodaxCard.univ) univ = trimFaculty(dodaxCard.univ);
     if (dodaxCard.age) ageMatch = [dodaxCard.age, dodaxCard.age.replace('歳', '')];
   }
   if (bizreachCard) {
     if (bizreachCard.company) company = bizreachCard.company;
-    if (bizreachCard.univ) univ = bizreachCard.univ;
+    if (bizreachCard.univ) univ = trimFaculty(bizreachCard.univ);
     if (bizreachCard.age) ageMatch = [bizreachCard.age, bizreachCard.age.replace('歳', '')];
   }
 
@@ -8338,10 +8338,24 @@ function cleanUnivName(raw) {
   if (dup) {
     const [, name, type] = dup;
     const nameIsSchool = /(大学|専門学校|高専)/.test(name);
-    const legitGrad = type === '大学院' && /大学$/.test(name);
+    // 「明治大学専門職大学院」「○○大学法科大学院」も正当な名前（「明治大学専門職」と記録されていた）。
+    // 「○○大学院大学」も正当な名前。以前は末尾の「大学」を落とし、「大学院大学」を「大学院」、
+    // 「北陸先端科学技術大学院大学」を「北陸先端科学技術大学院」と記録していた（RDS 12/30 ほか）
+    const legitGrad = (type === '大学院' && /大学(?:専門職|法科)?$/.test(name))
+      || (type === '大学' && /大学院$/.test(name) && !/大学大学院$/.test(name));
     if (nameIsSchool && !legitGrad) return name;
   }
   return s;
+}
+
+// 学校名の欄に、候補者が学部・学科まで書いていることがある（ビズリーチ 12/31「○○大学 文学部 ○○学科 …」）。
+// 学校名の後ろに学部・研究科などが続くときだけ、学校名（大学院まで）に縮める。
+// それ以外（海外の学校・「（現 ○○大学）」・ビジネススクールなど）は、書かれたまま残す
+function trimFaculty(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(?:(?:国立|公立)大学法人[\s　]*)?(.*?(?:大学院大学至善館|首都大学東京|大学院大学|大学院|大学校|大学(?:[\s　]*(?:専門職|法科)?大学院)?|高等専門学校|高専))(.*)$/);
+  if (!m || !/(学部|学科|学群|学類|学府|研究科|研究院|専攻|専修|[理工農医薬文法]学院)/.test(m[2])) return s;
+  return m[1].replace(/[\s　]+(?=(?:専門職|法科)?大学院$)/, '');
 }
 
 // -------------------------------------------------------
